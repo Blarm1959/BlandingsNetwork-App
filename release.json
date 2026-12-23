@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "project": "BlandingsNetwork",
-  "version": "4.0.2",
-  "githubSource": "v4.0.2",
+  "version": "4.0.3",
+  "githubSource": "v4.0.3",
   "zipPrefix": "BlandingsNetwork-",
   "port": 0,
   "packageChanges": false,

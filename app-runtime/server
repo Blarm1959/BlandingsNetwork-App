@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Dependency-free LAN-only dashboard and SQLite snapshot importer."""
+import argparse
+import contextlib
+import datetime as dt
+import http.client
+import ipaddress
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+MAX_SNAPSHOT = 2 * 1024 * 1024
+STALE_SECONDS = 45 * 60
+DB = Path(os.environ.get("BN_DATA_DIR", "/var/lib/blandingsnetwork")) / "monitor.sqlite3"
+WEB = Path(os.environ.get("BN_WEB_DIR", "/opt/blandingsnetwork-app"))
+CONFIG = Path(os.environ.get("BN_CONFIG_DIR", "/etc/blandingsnetwork"))
+APPS = CONFIG / "applications.json"
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/css/dashboard.css": ("css/dashboard.css", "text/css; charset=utf-8"),
+          "/js/dashboard.js": ("js/dashboard.js", "text/javascript; charset=utf-8"),
+          "/build-info.json": ("build-info.json", "application/json")}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS latest (id INTEGER PRIMARY KEY CHECK(id=1), collected_at INTEGER NOT NULL,
+    payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS points (metric TEXT NOT NULL, ts INTEGER NOT NULL, percent REAL,
+    used INTEGER, total INTEGER, free INTEGER, virtual INTEGER, PRIMARY KEY(metric, ts)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS points_time ON points(ts);
+"""
+
+
+@contextlib.contextmanager
+def connect():
+    db = sqlite3.connect(DB, timeout=15)
+    db.row_factory = sqlite3.Row
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def initialise():
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    with connect() as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(SCHEMA)
+
+
+def build_info():
+    try:
+        value = json.loads((WEB / "build-info.json").read_text())
+        return value.get("version")
+    except (OSError, ValueError):
+        return None
+
+
+def load_apps():
+    if not APPS.exists():
+        return {}
+    config = json.loads(APPS.read_text())
+    if not isinstance(config, dict) or len(config) > 100:
+        raise ValueError("invalid applications.json")
+    return config
+
+
+def endpoint_probe(endpoint):
+    # Only explicitly configured RFC1918 IPv4 addresses; no redirects or proxy.
+    parsed = urlsplit(endpoint)
+    ip = ipaddress.ip_address(parsed.hostname or "")
+    if (parsed.scheme not in ("http", "https") or ip.version != 4
+            or not any(ip in ipaddress.ip_network(n) for n in
+                       ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+            or parsed.username or parsed.password or parsed.fragment):
+        raise ValueError("endpoint must be a private IPv4 HTTP(S) URL")
+    connection = (http.client.HTTPSConnection if parsed.scheme == "https"
+                  else http.client.HTTPConnection)(str(ip), parsed.port, timeout=3)
+    start = time.monotonic()
+    try:
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        connection.request("GET", path, headers={"User-Agent": "BlandingsNetwork monitor"})
+        response = connection.getresponse()
+        return {"status": response.status, "ms": round((time.monotonic() - start) * 1000),
+                "state": "responding" if response.status < 500 else "server error"}
+    except (OSError, http.client.HTTPException, ValueError):
+        return {"status": None, "ms": None, "state": "unreachable"}
+    finally:
+        connection.close()
+
+
+def enrich(snapshot):
+    try:
+        configured = load_apps()
+    except (OSError, ValueError) as exc:
+        snapshot["errors"].append(f"Application configuration unavailable: {type(exc).__name__}")
+        configured = {}
+    for guest in snapshot["guests"]:
+        app = configured.get(str(guest["id"]))
+        if not isinstance(app, dict):
+            continue
+        guest["application"] = {"name": str(app.get("name") or guest["name"]),
+                                "version": build_info() if app.get("own_dashboard") is True
+                                else app.get("version"), "endpoint": None, "probe": None}
+        endpoint = app.get("endpoint")
+        if isinstance(endpoint, str):
+            try:
+                probe = endpoint_probe(endpoint)
+                guest["application"].update(endpoint=endpoint, probe=probe)
+            except (ValueError, TypeError):
+                snapshot["errors"].append(f"Invalid configured endpoint for guest {guest['id']}")
+
+
+def valid_number(value):
+    return (value is None or (isinstance(value, (int, float)) and not isinstance(value, bool)
+                              and math.isfinite(value) and 0 <= value <= 2**63 - 1))
+
+
+def validate_metric(obj):
+    if obj is not None:
+        if not isinstance(obj, dict) or any(not valid_number(obj.get(k)) for k in
+                                            ("percent", "used", "total", "free", "virtual")):
+            raise ValueError("invalid storage metric")
+
+
+def validate(snapshot):
+    if not isinstance(snapshot, dict) or snapshot.get("schema") != 1:
+        raise ValueError("unsupported snapshot schema")
+    timestamp = snapshot.get("collected_at")
+    if type(timestamp) is not int or timestamp < 0 or timestamp > time.time() + 300:
+        raise ValueError("invalid snapshot time (check host clock)")
+    if not isinstance(snapshot.get("host"), dict) or not isinstance(snapshot.get("guests"), list):
+        raise ValueError("host or inventory missing")
+    if len(snapshot["guests"]) > 1000 or not isinstance(snapshot.get("errors"), list):
+        raise ValueError("invalid inventory or error list")
+    validate_metric(snapshot.get("pool"))
+    validate_metric(snapshot["host"].get("root"))
+    ids = set()
+    for item in snapshot["guests"]:
+        if (not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] <= 0
+                or item["id"] in ids or item.get("type") not in ("lxc", "qemu")):
+            raise ValueError("invalid or duplicate guest")
+        ids.add(item["id"])
+        validate_metric(item.get("filesystem"))
+
+
+def import_snapshot(snapshot):
+    validate(snapshot)
+    initialise()
+    ts = snapshot["collected_at"]
+    enrich(snapshot)
+    payload = json.dumps(snapshot, separators=(",", ":"), allow_nan=False)
+    with connect() as db:
+        def point(name, obj):
+            if obj is None or obj.get("percent") is None:
+                return
+            db.execute("INSERT OR REPLACE INTO points VALUES(?,?,?,?,?,?,?)",
+                       (name, ts, *(obj.get(k) for k in ("percent", "used", "total", "free", "virtual"))))
+        point("pool", snapshot.get("pool"))
+        point("host-root", snapshot["host"].get("root"))
+        for guest in snapshot["guests"]:
+            point(f"guest-{guest['id']}", guest.get("filesystem"))
+        db.execute("""INSERT INTO latest VALUES(1,?,?) ON CONFLICT(id) DO UPDATE
+                      SET collected_at=excluded.collected_at,payload=excluded.payload
+                      WHERE excluded.collected_at>=latest.collected_at""", (ts, payload))
+
+
+def import_file(path):
+    """Import an atomically published snapshot once; retain the previous good data."""
+    try:
+        with Path(path).open("rb") as f:
+            raw = f.read(MAX_SNAPSHOT + 1)
+    except FileNotFoundError:
+        return "waiting"
+    if len(raw) > MAX_SNAPSHOT:
+        raise ValueError("snapshot too large")
+    snapshot = json.loads(raw)
+    validate(snapshot)
+    initialise()
+    with connect() as db:
+        previous = db.execute("SELECT collected_at FROM latest WHERE id=1").fetchone()
+    if previous is not None and previous["collected_at"] >= snapshot["collected_at"]:
+        return "unchanged"
+    import_snapshot(snapshot)
+    return "imported"
+
+
+def latest():
+    with connect() as db:
+        row = db.execute("SELECT payload FROM latest WHERE id=1").fetchone()
+    return json.loads(row["payload"]) if row else None
+
+
+def database_bytes():
+    total = 0
+    for path in (DB, Path(str(DB) + "-wal"), Path(str(DB) + "-shm")):
+        try:
+            total += path.stat().st_size
+        except FileNotFoundError:
+            pass
+    return total
+
+
+def status():
+    snap = latest()
+    age = max(0, int(time.time()) - snap["collected_at"]) if snap else None
+    with connect() as db:
+        first, last, count = db.execute("SELECT min(ts),max(ts),count(*) FROM points").fetchone()
+    return {"version": build_info(), "state": "waiting" if snap is None else
+            ("stale" if age > STALE_SECONDS else "partial" if snap.get("errors") else "current"),
+            "collected_at": snap["collected_at"] if snap else None, "age_seconds": age,
+            "first_point": first, "last_point": last, "point_count": count,
+            "db_bytes": database_bytes()}
+
+
+def history(metric, days):
+    if not re.fullmatch(r"(pool|host-root|guest-[1-9]\d{0,8})", metric):
+        raise ValueError("unknown metric")
+    if days not in (1, 7, 30, 90, 365):
+        raise ValueError("unsupported period")
+    start = int(time.time()) - days * 86400
+    # Keep every original sample; return latest observation per UTC interval for long displays.
+    interval = 0 if days <= 7 else 86400 if days >= 90 else 3600
+    with connect() as db:
+        if interval:
+            rows = db.execute("""SELECT ts,percent,used,total,free,virtual FROM points
+                WHERE metric=? AND ts IN (SELECT max(ts) FROM points WHERE metric=? AND ts>=?
+                GROUP BY ts / ?) ORDER BY ts""", (metric, metric, start, interval))
+        else:
+            rows = db.execute("""SELECT ts,percent,used,total,free,virtual FROM points
+                                  WHERE metric=? AND ts>=? ORDER BY ts""", (metric, start))
+        points = [dict(row) for row in rows]
+    for p in points:
+        p["provisioned_percent"] = (100 * p["virtual"] / p["total"]
+                                    if p["virtual"] is not None and p["total"] else None)
+    return {"metric": metric, "days": days, "interval_seconds": interval, "points": points}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "BlandingsNetwork"
+    sys_version = ""
+    def reply(self, code, data, content_type):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; "
+                         "style-src 'self'; connect-src 'self'; img-src 'self'; "
+                         "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def json(self, code, value):
+        self.reply(code, json.dumps(value, allow_nan=False).encode(), "application/json; charset=utf-8")
+
+    def do_GET(self):
+        path = urlsplit(self.path)
+        try:
+            if path.path == "/api/status":
+                return self.json(200, status())
+            if path.path == "/api/network":
+                try:
+                    baseline = json.loads((CONFIG / "network-baseline.json").read_text())
+                except FileNotFoundError:
+                    baseline = {}
+                if not isinstance(baseline, dict):
+                    raise ValueError("network baseline must be an object")
+                return self.json(200, baseline)
+            if path.path == "/api/data":
+                return self.json(200, latest())
+            if path.path == "/api/history":
+                params = parse_qs(path.query)
+                return self.json(200, history(params.get("metric", ["pool"])[0],
+                                               int(params.get("days", ["7"])[0])))
+            if path.path in STATIC:
+                name, content_type = STATIC[path.path]
+                return self.reply(200, (WEB / name).read_bytes(), content_type)
+            return self.json(404, {"error": "Not found"})
+        except ValueError:
+            return self.json(400, {"error": "Invalid request"})
+        except FileNotFoundError:
+            return self.json(404, {"error": "Not found"})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception:
+            logging.exception("Read request failed")
+            return self.json(500, {"error": "Dashboard data unavailable"})
+
+    def do_POST(self):
+        self.json(405, {"error": "Read-only dashboard"})
+
+    def log_message(self, fmt, *args):
+        # Avoid a journal entry for every polling request.
+        if len(args) > 1 and str(args[1]).startswith(("4", "5")):
+            super().log_message(fmt, *args)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("init")
+    sub.add_parser("import")
+    sub.add_parser("import-file").add_argument("path")
+    serve = sub.add_parser("serve")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8184)
+    args = parser.parse_args()
+    if args.command == "import-file":
+        result = import_file(args.path)
+        if result == "imported":
+            print("New PVE snapshot imported")
+    elif args.command == "import":
+        raw = sys.stdin.buffer.read(MAX_SNAPSHOT + 1)
+        if len(raw) > MAX_SNAPSHOT:
+            sys.exit("snapshot too large")
+        import_snapshot(json.loads(raw))
+        print("Snapshot imported")
+    else:
+        initialise()
+        if args.command == "serve":
+            ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

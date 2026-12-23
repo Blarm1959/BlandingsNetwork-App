@@ -1,0 +1,22 @@
+[Unit]
+Description=Import the latest PVE JSON monitoring snapshot into local SQLite
+After=blandingsnetwork.service
+
+[Service]
+Type=oneshot
+User=blandingsnetwork
+Group=blandingsnetwork
+ExecStart=/usr/bin/python3 /opt/blandingsnetwork/server.py import-file /var/lib/blandingsnetwork-pve/latest.json
+TimeoutStartSec=6min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/blandingsnetwork
+ReadOnlyPaths=/var/lib/blandingsnetwork-pve

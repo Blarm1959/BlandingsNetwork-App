@@ -1,0 +1,27 @@
+[Unit]
+Description=BlandingsNetwork read-only LAN dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=blandingsnetwork
+Group=blandingsnetwork
+EnvironmentFile=/etc/blandingsnetwork/dashboard.env
+ExecStart=/usr/bin/python3 /opt/blandingsnetwork/server.py serve --host ${BN_BIND} --port ${BN_PORT}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/blandingsnetwork
+
+[Install]
+WantedBy=multi-user.target
