@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "project": "BlandingsNetwork",
+  "version": "4.0.1",
+  "githubSource": "v4.0.1",
+  "zipPrefix": "BlandingsNetwork-",
+  "port": 0,
+  "packageChanges": false,
+  "commit": "Release BlandingsNetwork v0.0.1",
+  "i18n": {
+    "enabled": false,
+    "folder": "src/i18n",
+    "masterLanguage": "en-GB",
+    "defaultLanguage": "en-GB",
+    "languages": [
+      "en-GB"
+    ]
+  },
+  "app": {
+    "include": [
+      "index.html",
+      "css/*",
+      "js/*",
+      "assets/*"
+    ],
+    "exclude": [
+      "01-Architecture/*",
+      "02-Hardware/*",
+      "03-Services/*",
+      "04-Rebuild-Guide/*",
+      "05-Disaster-Recovery/*",
+      "06-History/*",
+      "07-Evidence/*",
+      "diagrams/*",
+      "tools/*",
+      "docs/*",
+      "backend/*",
+      "blandingsnetwork/*",
+      "config/*",
+      "private/*",
+      "secrets/*",
+      "data/*",
+      "backups/*",
+      "logs/*",
+      "*.conf",
+      "*.cfg",
+      "*.tar",
+      "*.tar.*",
+      "*.zip",
+      "*.key",
+      "*.pem",
+      "*.pfx",
+      "*.p12",
+      "*.db*",
+      "*.sqlite*",
+      "*.env",
+      ".env*",
+      "*.csv",
+      "*.jsonl",
+      "*.sql",
+      "*.py",
+      "*.log",
+      "*.bak"
+    ]
+  }
+}

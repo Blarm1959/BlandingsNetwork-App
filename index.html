@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>BlandingsNetwork</title>
+  <link rel="stylesheet" href="css/dashboard.css">
+  <script src="js/dashboard.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><span class="brand-mark">BN</span><span>Blandings<span class="brand-sub">Network</span></span></a>
+    <nav id="nav" aria-label="Dashboard sections"></nav>
+    <div class="side-footer"><span class="status-dot"></span> Read-only monitoring <span id="version"></span></div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <div><p class="eyebrow">Blandings home network</p><h1 id="page-title">Overview</h1></div>
+      <div class="top-actions"><span id="freshness" class="badge muted" role="status">Connecting…</span><button id="refresh" type="button">Refresh</button></div>
+    </header>
+    <div id="notice" role="status"></div>
+    <div id="content" aria-live="polite"><p class="empty">Connecting to the dashboard…</p></div>
+    <footer>Live snapshots are refreshed automatically. Configuration records and historical evidence are labelled separately.</footer>
+  </main>
+</body>
+</html>
