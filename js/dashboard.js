@@ -1,5 +1,5 @@
 "use strict";
-const sections = ["Overview","Proxmox","Storage","Backups","Applications","Router","Networks","Devices","WireGuard","NAS","Maintenance","Documentation"];
+const sections = ["Overview","Physical Network","Proxmox","Storage","Backups","Applications","Router","Networks","Devices","WireGuard","NAS","Maintenance","Documentation"];
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = v => typeof v === "number" && Number.isFinite(v);
@@ -17,7 +17,8 @@ const panel = (heading,body) => '<section class="panel section"><h2>'+esc(headin
 const table = (headers, rows) => rows.length ? '<div class="table-wrap"><table><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>' : '<p class="empty">No observations available.</p>';
 const details = list => '<dl class="detail-list">'+list.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl>';
 const empty = message => '<p class="empty">'+esc(message)+'</p>';
-const sectionLink = (label,section) => '<a href="#'+section.toLowerCase()+'">'+esc(label)+'</a>';
+const sectionKey = section => section.toLowerCase().replace(/\s+/g,"-");
+const sectionLink = (label,section) => '<a href="#'+sectionKey(section)+'">'+esc(label)+'</a>';
 const safeLink = (url,label) => {try {let u=new URL(url);if(!["http:","https:"].includes(u.protocol))return esc(label);return '<a target="_blank" rel="noopener noreferrer" href="'+esc(u.href)+'">'+esc(label)+'</a>';}catch{return esc(label);}};
 let snapshot=null, baseline=null, state=null, failed=false, refreshing=false, chartToken=0, active="overview", period=7, metricKey="pool", filter="";
 const guests=()=>snapshot?.guests||[];
@@ -40,23 +41,154 @@ function alerts() {
 function alertList() {
   const a=alerts();
   if(!snapshot)return empty("Waiting for the first live snapshot.");
-  return a.length?'<ul class="alert-list">'+a.map(x=>'<li>'+badge(x.p>=90?"Critical":"Warning",tone(x.p))+'<div><strong>'+esc(x.label)+'</strong><div class="muted-text">'+esc(x.sub)+'</div></div><strong>'+esc(pct(x.p))+'</strong></li>').join("")+'</ul>':empty("No measured storage values exceed the warning threshold. Unmonitored parts of the network are not included.");
+  const note=failed||state?.state==="stale"?'<p class="connection-note">Results below are from the last available snapshot; current conditions are not known.</p>':"";
+  return note+(a.length?'<ul class="alert-list">'+a.map(x=>'<li>'+badge(x.p>=90?"Critical":"Warning",tone(x.p))+'<div><strong>'+esc(x.label)+'</strong><div class="muted-text">'+esc(x.sub)+'</div></div><strong>'+esc(pct(x.p))+'</strong></li>').join("")+'</ul>':empty("No measured storage values exceed the warning threshold. Unmonitored parts of the network are not included."));
 }
-function networkMap() {
-  const t=baseline?.topology;if(!t)return empty("Documented topology unavailable.");
-  const ns=t.nodes||[], map=Object.fromEntries(ns.map(n=>[n.id,n]));
-  // Use the source's connections; arrange as a legible top-down map.
-  const pos={ISP:[390,40],Router:[390,120],Garage:[390,200],Rooms:[125,285],Loft:[390,285],NeoHub:[655,285],NAS:[145,390],PVE:[390,390],Flight:[635,390]};
-  let html='<div class="map-wrap"><svg class="network-map" viewBox="0 0 780 438" role="img" aria-label="Documented physical network topology">';
-  for(const e of t.edges||[]){if(!pos[e.from]||!pos[e.to])continue;const [x,y]=pos[e.from],[x2,y2]=pos[e.to];html+='<path class="map-edge" d="M '+x+' '+(y+27)+' L '+x+' '+((y+y2)/2)+' L '+x2+' '+((y+y2)/2)+' L '+x2+' '+(y2-27)+'"/>';if(e.label)html+='<text class="map-port" x="'+((x+x2)/2+22)+'" y="'+((y+y2)/2-5)+'">'+esc(e.label)+'</text>';}
-  for(const n of ns){if(!pos[n.id])continue;const [x,y]=pos[n.id],lines=n.label.split("\n");html+='<rect class="map-node" x="'+(x-99)+'" y="'+(y-27)+'" width="198" height="54" rx="8"/>';lines.forEach((l,i)=>html+='<text class="map-label" x="'+x+'" y="'+(y+(lines.length===1?4:i*16-4))+'">'+esc(l)+'</text>');}
-  return html+'</svg></div><p class="connection-note">Dashed connections: recovered physical wiring, not a live port inspection. See Networks for the verified logical network and historical garage port map.</p>';
+// Draw only topology supplied by the private inventory; an edge is evidence, not a link test.
+const list = value => Array.isArray(value) ? value : [];
+const nodeName = n => String(n?.label ?? n?.id ?? "Unknown").replace(/\n/g," · ");
+function physicalData(){
+  const t=baseline?.topology, nodes=list(t?.nodes).filter(n=>n&&typeof n.id==="string"&&n.id);
+  const byId=new Map(nodes.map(n=>[n.id,n]));
+  return {t,nodes:[...byId.values()],byId,edges:list(t?.edges).filter(e=>e&&byId.has(e.from)&&byId.has(e.to)&&e.from!==e.to)};
+}
+function topologyLayout(nodes,edges){
+  // Layer directed connections without assuming a particular network or hard-coded device name.
+  const remaining=new Set(nodes.map(n=>n.id)),layers=[];
+  while(remaining.size){
+    let row=[...remaining].filter(id=>!edges.some(e=>e.to===id&&remaining.has(e.from)));
+    if(!row.length)row=[...remaining]; // Cyclic or incomplete source: retain every node.
+    row.forEach(id=>remaining.delete(id));
+    layers.push(row);
+  }
+  const width=Math.max(740,...layers.map(row=>row.length*230+24)), height=layers.length*100+8;
+  const positions=new Map();
+  layers.forEach((row,i)=>row.forEach((id,j)=>positions.set(id,[row.length===1?width/2:122+j*(width-244)/(row.length-1),i*100+47])));
+  return {width,height,positions};
+}
+let selectedNode=null, selectedPort=null;
+function networkMap(interactive=false){
+  const {t,nodes,byId,edges}=physicalData();
+  if(!nodes.length)return empty("Documented topology unavailable.");
+  const {width,height,positions}=topologyLayout(nodes,edges);
+  const selected=interactive&&active==="physical-network"?selectedNode:null;
+  let html='<div class="map-wrap" aria-label="Network diagram; scroll horizontally on small screens"><svg class="network-map'+(interactive?' interactive-map':'')+'" viewBox="0 0 '+width+' '+height+'" role="'+(interactive?'group':'img')+'" aria-label="Documented physical network topology">';
+  for(const e of edges){
+    const [x,y]=positions.get(e.from),[x2,y2]=positions.get(e.to),near=selected&&(e.from===selected||e.to===selected);
+    const path=y===y2?'M '+x+' '+(y+31)+' V '+(y+43)+' H '+x2+' V '+(y2+31):'M '+x+' '+(y+31)+' L '+x2+' '+(y2-31);
+    html+='<path class="map-edge'+(near?' selected-edge':'')+'" d="'+path+'"><title>'+esc(nodeName(byId.get(e.from))+' → '+nodeName(byId.get(e.to))+(e.label?' · '+e.label:''))+' (documented; not live)</title></path>';
+    if(e.label)html+='<text class="map-port" x="'+((x+x2)/2)+'" y="'+((y+y2)/2-5)+'">'+esc(e.label)+'</text>';
+  }
+  for(const n of nodes){
+    const [x,y]=positions.get(n.id),lines=String(n.label??n.id).split('\n').slice(0,3),label=nodeName(n);
+    const attrs=interactive?' class="map-device'+(selected===n.id?' selected':'')+'" data-physical-node="'+esc(n.id)+'" role="button" tabindex="0" aria-label="'+esc('Inspect '+label)+'" aria-pressed="'+(selected===n.id)+'"':' class="map-device"';
+    html+='<g'+attrs+'><title>'+esc(label)+'</title><rect class="map-node" x="'+(x-104)+'" y="'+(y-31)+'" width="208" height="62" rx="9"/>';
+    lines.forEach((line,i)=>{let text=line.length>28?line.slice(0,27)+'…':line;html+='<text class="map-label" x="'+x+'" y="'+(y+4+(i-(lines.length-1)/2)*16)+'">'+esc(text)+'</text>';});
+    html+='</g>';
+  }
+  return html+'</svg></div>'+ (interactive?'<p class="map-hint">Select a device to inspect its details.</p>':'')+'<p class="connection-note"><span class="dashed-key"></span> Documented wiring, not verified live. '+esc(t?.status||'Current wiring unverified.')+'</p>';
+}
+function observation(available){
+  if(failed)return ['Connection lost','warning'];
+  if(!snapshot||!state)return ['Awaiting data','muted'];
+  if(!available)return ['Not available','muted'];
+  if(state.state==='stale')return ['Stale snapshot','warning'];
+  if(state.state==='partial')return ['Partial snapshot','warning'];
+  return state.state==='current'?['Current snapshot','ok']:['Snapshot','muted'];
+}
+function monitoringCoverage(){
+  const count=list(net().neighbours).length,probes=guests().filter(g=>g.application?.probe).length;
+  const live=(label,available,detail,target)=>({label,state:observation(available),detail,target});
+  const documented=(label,available,detail,target)=>({label,state:[available?'Documented only':'Not collected','muted'],detail,target});
+  const rows=[
+    live('Proxmox',!!host().name,'Host and guest metrics','proxmox'),
+    live('Storage',!!snapshot?.pool,'Thin pool and root filesystems','storage'),
+    live('Network neighbours',net().neighbour_query_ok===true,net().neighbour_query_ok===true?count+' entries in PVE neighbour cache; not a device census':'PVE neighbour query unavailable','devices'),
+    live('Applications',probes>0,probes?probes+' configured endpoint check'+(probes===1?'':'s'):'No endpoint checks reported','applications'),
+    live('Backups',Array.isArray(snapshot?.backups?.jobs),'Schedules; not restore verification','backups'),
+    live('Maintenance',typeof snapshot?.maintenance?.cron_active==='boolean','PVE schedule and log observations','maintenance'),
+    documented('Physical network',physicalData().nodes.length>0,'Historical wiring; port status and speeds not collected','physical-network'),
+    documented('Router / Internet / Wi-Fi',!!baseline?.router,'WAN, DHCP and Wi-Fi client telemetry pending','router'),
+    documented('NAS',!!baseline?.nas,'Volume capacity and share health not collected','nas'),
+    documented('WireGuard',!!baseline?.wireguard,'Live peer handshakes not collected','wireguard')
+  ];
+  return '<div class="coverage-grid">'+rows.map(r=>'<a class="coverage-tile" href="#'+r.target+'"><strong>'+esc(r.label)+'</strong>'+badge(...r.state)+'<small>'+esc(r.detail)+'</small></a>').join('')+'</div><p class="connection-note">Snapshot: '+esc(date(snapshot?.collected_at))+' · Private inventory recorded: '+esc(baseline?.documented_on||'Unavailable')+' · Database: '+esc(size(state?.db_bytes))+'</p>';
+}
+function garageRows(){
+  const g=baseline?.garage;
+  const ports=list(g?.ports).filter(p=>p&&Number.isInteger(p.number));
+  const byNumber=new Map(ports.map(p=>[p.number,p]));
+  const seen=new Set(),rows=[];
+  for(const row of list(g?.rows)){
+    const r=[];
+    for(const n of list(row))if(Number.isInteger(n)&&!seen.has(n)){seen.add(n);r.push(byNumber.get(n)||{number:n,destination:null});}
+    if(r.length)rows.push(r);
+  }
+  const rest=ports.filter(p=>!seen.has(p.number));if(rest.length)rows.push(rest);
+  return rows;
+}
+function portConnection(port){
+  const {edges,byId}=physicalData();
+  const e=edges.find(e=>e.from==='Garage'&&String(e.label??'').trim().toLowerCase()==='port '+port.number);
+  return e?byId.get(e.to):null;
+}
+function garagePanel(){
+  const g=baseline?.garage,rows=garageRows(),ports=rows.flat();
+  if(!ports.length)return panel('Garage switch',empty('No private port inventory available.'));
+  if(!ports.some(p=>p.number===selectedPort))selectedPort=null;
+  const named=ports.filter(p=>p.destination).length;
+  const selected=ports.find(p=>p.number===selectedPort);
+  return panel('Garage switch · '+(g?.model||'Documented port map'),
+    '<p class="muted-text">'+esc(g?.status||'Historical port assignments; verify current wiring.')+'</p><div class="port-summary">'+badge(named+' named destinations','muted')+badge((ports.length-named)+' unspecified','muted')+badge('Link / PoE status not collected','muted')+'</div>'+
+    '<div class="garage-rows">'+rows.map(row=>'<div class="garage-row">'+row.map(p=>'<button type="button" class="port port-button'+(!p.destination?' unknown':'')+(p.number===selectedPort?' chosen':'')+'" data-physical-port="'+p.number+'" aria-pressed="'+(p.number===selectedPort)+'"><strong>PORT '+p.number+'</strong><span>'+esc(p.destination||'Unspecified')+'</span></button>').join('')+'</div>').join('')+'</div>'+
+    '<div id="port-detail" class="port-detail" aria-live="polite">'+portDetails(selected)+'</div><p class="connection-note">'+esc(list(g?.notes).join(' ')||'Unspecified does not mean unused.')+'</p>'+'<p class="muted-text source-note">Source: '+esc(g?.source)+' · '+esc(g?.record_path)+'</p>');
+}
+function portDetails(p){
+  if(!p)return '<p class="muted-text">Select a numbered port to inspect its documented assignment.</p>';
+  const linked=portConnection(p);
+  return '<h3>Port '+p.number+' · '+esc(p.destination||'Unspecified')+'</h3>'+details([['Assignment',p.destination?'Historical record':'Unspecified — not confirmed free'],['Link state / speed','Not collected'],['PoE / downstream port','Not collected']])+(linked?'<div class="jump"><button type="button" data-physical-node="'+esc(linked.id)+'">Show '+esc(nodeName(linked))+' on map</button></div>':'');
+}
+function physicalNodeDetails(){
+  const {t,byId,edges}=physicalData(),n=byId.get(selectedNode);
+  if(!n)return empty('Select a device in the map.');
+  const connected=edges.filter(e=>e.from===n.id||e.to===n.id), rows=connected.map(e=>{
+    const other=byId.get(e.from===n.id?e.to:e.from);
+    return ['<button type="button" class="text-button" data-physical-node="'+esc(other.id)+'">'+esc(nodeName(other))+'</button>',esc(e.label||'Port not specified'),esc(e.source||'Documented')];
+  });
+  let specific='';
+  if(n.id==='ISP'||n.id==='Router'){
+    const r=baseline?.router;
+    specific=details(n.id==='ISP'?[['Service (documented)',r?.isp],['WAN connectivity','Not collected']]:[['Firmware (documented)',r?.firmware],['Gateway (documented)',r?.address],['Verified on',r?.verified],['Live router status','Not collected']])+(n.id==='Router'?'<div class="jump">'+sectionLink('Router details','router')+sectionLink('Logical networks','networks')+'</div>':'');
+  }else if(n.id==='Garage'){
+    const p=garageRows().flat();specific=details([['Recorded ports',p.length||null],['Named destinations',p.filter(x=>x.destination).length],['Live port state / speed / PoE','Not collected']])+'<div class="jump"><a href="#garage-ports" data-physical-jump="garage-ports">Inspect garage ports</a></div>';
+  }else if(n.id==='Rooms'){
+    // Exclude ports explicitly identified as topology device links. Do not guess unlabelled destinations.
+    const p=garageRows().flat().filter(p=>p.destination&&!portConnection(p));
+    specific='<h3>Other named garage destinations</h3>'+table(['Port','Documented destination'],p.map(p=>[esc(p.number),esc(p.destination)]))+'<p class="connection-note">Room socket assignments are historical; connected devices have not been verified.</p>';
+  }else if(n.id==='Loft'){
+    specific=details([['Numbered loft ports','Not documented'],['Live port state / speed','Not collected'],['Management address / firmware','Unverified']]);
+  }else if(n.id==='PVE'){
+    const h=host(),obs=observation(!!h.name),confirmed=list(baseline?.confirmed_devices).find(d=>d.name&&(String(d.name).toLowerCase()===String(h.name||'').toLowerCase()||nodeName(n).toLowerCase().endsWith(' '+String(d.name).toLowerCase())));
+    specific='<h3>Host observation '+badge(...obs)+'</h3>'+details([['Host',h.name],['Documented address',confirmed?.address],['Snapshot',date(snapshot?.collected_at)],['CPU',pct(h.cpu_percent)],['Uptime',uptime(h.uptime)],['Physical switch port / speed','Not verified']])+'<div class="jump">'+sectionLink('Proxmox details','proxmox')+'</div>';
+  }else if(n.id==='NAS'){
+    specific='<h3>PVE mount observations '+badge(...observation(Array.isArray(net().nas_mounts)))+'</h3>'+details([['Inventory name',baseline?.nas?.name],['Capacity / health','Not collected'],['PVE mount observations',list(net().nas_mounts).length||'No entries reported'],['Snapshot',date(snapshot?.collected_at)]])+'<div class="jump">'+sectionLink('NAS details','nas')+'</div><p class="connection-note">PVE mount entries do not prove NAS responsiveness or volume health.</p>';
+  }else specific=details([['Live device status','Not collected'],['Link state / speed','Not collected']]);
+  return '<h2>'+esc(nodeName(n))+'</h2>'+badge('Documented wiring','muted')+'<h3 class="subheading">Connections</h3>'+table(['Connected device','Port evidence','Source'],rows)+'<p class="connection-note">Connection records do not establish current wiring or online status.</p><div class="node-specific">'+specific+'</div><p class="muted-text source-note">'+esc(t?.record_path||'Private topology inventory')+'</p>';
+}
+function physicalNetwork(){
+  const {t,nodes,edges,byId}=physicalData();
+  if(!byId.has(selectedNode))selectedNode=nodes[0]?.id??null;
+  const map=nodes.length?'<div class="panel-heading"><h2>Interactive topology</h2><div class="controls"><label for="physical-select">Device</label><select id="physical-select">'+nodes.map(n=>'<option value="'+esc(n.id)+'"'+(n.id===selectedNode?' selected':'')+'>'+esc(nodeName(n))+'</option>').join('')+'</select></div></div>'+networkMap(true):'<h2>Interactive topology</h2>'+empty('Private topology inventory is unavailable.');
+  return '<div class="metrics physical-metrics">'+metric('Documented nodes',nodes.length||'—','Private topology inventory')+metric('Documented connections',nodes.length?edges.length:'—','Historical wiring evidence')+metric('Live switch ports','Not collected','No current switch telemetry')+'</div>'+
+    '<div class="physical-layout section"><section class="panel">'+map+'</section><section id="physical-details" class="panel physical-details" aria-live="polite">'+physicalNodeDetails()+'</section></div>'+
+    '<div id="garage-ports">'+garagePanel()+'</div>'+panel('Wiring verification','<p>'+esc(t?.source||'No topology source available.')+'</p>'+list(t?.notes).map(note=>'<p class="connection-note">'+esc(note)+'</p>').join('')+'<p>Live switch link status, speeds, PoE, the router uplink and numbered loft ports remain unverified. No active scans or infrastructure changes are performed by this dashboard.</p>');
 }
 function overview(){
-  const p=pool(),h=host(),gs=guests(),ns=baseline?.networks||[],neigh=net().neighbours||[];
-  return '<div class="metrics">'+metric("PVE CPU",pct(h.cpu_percent),h.cpus? h.cpus+" logical CPUs":"Awaiting host data",h.cpu_percent)+metric("Host RAM",pct(memory(h)),gib(h.mem_used)+" / "+gib(h.mem_total),memory(h))+metric("Physical storage",pct(p.percent),gib(p.free)+" free",p.percent)+metric("Virtual allocation",pct(p.provisioned_percent),gib(p.virtual)+" committed",p.provisioned_percent)+metric("Running LXCs",snapshot?gs.filter(g=>g.type==="lxc"&&g.status==="running").length+" / "+gs.filter(g=>g.type==="lxc").length:"—","Live guest inventory")+metric("Network neighbours",snapshot&&net().neighbour_query_ok?neigh.length:"—","PVE neighbour cache only")+'</div>'+
-  '<div class="grid"><section class="panel"><h2>Whole-network connections</h2>'+networkMap()+'<div class="jump">'+sectionLink("Network details","networks")+sectionLink("Device inventory","devices")+sectionLink("WireGuard","wireguard")+'</div></section><section class="panel"><h2>Issues requiring attention</h2>'+alertList()+'<div class="jump">'+sectionLink("Storage","storage")+sectionLink("Backup coverage","backups")+sectionLink("Maintenance","maintenance")+'</div></section></div>'+
-  '<div class="grid"><section class="panel"><h2>Router & network segments</h2>'+details([["Router",baseline?.router?.name],["Firmware (documented)",baseline?.router?.firmware],["WAN service",baseline?.router?.isp],["LAN",baseline?.networks?.[0]?.cidr],["Logical ranges",ns.length||null]])+'<div class="jump">'+sectionLink("Router","router")+'</div></section><section class="panel"><h2>Monitoring coverage</h2>'+details([["Proxmox",snapshot?"Live snapshot":"Awaiting collector"],["Storage",snapshot?.pool?"Live + historical":"Awaiting collector"],["Physical connections","Documented; verify wiring"],["Router / VLAN clients","Documented; router telemetry pending"],["NAS volume capacity","Not yet collected"],["WireGuard", "Documented peers; handshakes pending"],["Database",size(state?.db_bytes)]])+'</section></div>';
+  const p=pool(),h=host(),gs=guests(),neigh=net().neighbours||[];
+  return panel("Monitoring coverage",monitoringCoverage())+
+  '<div class="metrics">'+metric("PVE CPU",pct(h.cpu_percent),h.cpus? h.cpus+" logical CPUs":"Awaiting host data",h.cpu_percent)+metric("Host RAM",pct(memory(h)),gib(h.mem_used)+" / "+gib(h.mem_total),memory(h))+metric("Physical storage",pct(p.percent),gib(p.free)+" free",p.percent)+metric("Virtual allocation",pct(p.provisioned_percent),gib(p.virtual)+" committed",p.provisioned_percent)+metric("Running LXCs",snapshot?gs.filter(g=>g.type==="lxc"&&g.status==="running").length+" / "+gs.filter(g=>g.type==="lxc").length:"—","PVE guest inventory")+metric("Network neighbours",snapshot&&net().neighbour_query_ok?neigh.length:"—","PVE neighbour cache only")+'</div>'+
+  '<div class="grid"><section class="panel"><h2>Issues requiring attention</h2>'+alertList()+'<div class="jump">'+sectionLink("Storage","storage")+sectionLink("Backup coverage","backups")+sectionLink("Maintenance","maintenance")+'</div></section><section class="panel"><h2>Router & network segments</h2>'+details([["Router",baseline?.router?.name],["Firmware (documented)",baseline?.router?.firmware],["WAN service (documented)",baseline?.router?.isp],["LAN",baseline?.networks?.[0]?.cidr],["Logical ranges",list(baseline?.networks).length||null]])+'<div class="jump">'+sectionLink("Router","router")+'</div></section></div>'+
+  panel("Whole-network connections",networkMap(true)+'<div class="jump">'+sectionLink("Open interactive physical network","physical-network")+sectionLink("Logical networks","networks")+sectionLink("Device inventory","devices")+'</div>');
 }
 function proxmox(){
   const h=host();
@@ -78,8 +210,7 @@ function applications(){
 }
 function networks(){
   const b=baseline;
-  return panel("Physical connections",networkMap())+panel("Logical networks and SSIDs",table(["Network / SSID","VLAN","CIDR","Gateway","Role"],(b?.networks||[]).map(n=>[esc(n.name),esc(n.vlan),esc(n.cidr),esc(n.gateway),esc(n.role)]))+'<p class="connection-note">'+esc(b?.policy||"Policy unavailable")+'</p>')+
-  panel("Garage switch · "+(b?.garage?.model||""),'<p class="muted-text">Recovered original wiring, not verified current port state. Unspecified does not mean unused.</p><div class="table-wrap"><div class="ports">'+(b?.garage?.rows||[]).flat().map(n=>{const dest=b.garage.ports.find(p=>p.number===n)?.destination;return '<div class="port '+(dest?"":"unknown")+'"><strong>PORT '+n+'</strong>'+esc(dest||"Unspecified")+'</div>';}).join("")+'</div></div>')+
+  return panel("Physical connections",networkMap(true)+'<div class="jump">'+sectionLink("Inspect topology and garage / loft ports","physical-network")+'</div>')+panel("Logical networks and SSIDs",table(["Network / SSID","VLAN","CIDR","Gateway","Role"],(b?.networks||[]).map(n=>[esc(n.name),esc(n.vlan),esc(n.cidr),esc(n.gateway),esc(n.role)]))+'<p class="connection-note">'+esc(b?.policy||"Policy unavailable")+'</p>')+
   panel("PVE network interfaces",table(["Interface","State","Bridge / master","MAC"],(net().interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.master),esc(n.mac)])));
 }
 function devices(){
@@ -92,7 +223,7 @@ function devices(){
 function router(){
   const r=baseline?.router;
   return panel("Documented router configuration",details([["Model",r?.name],["Firmware",r?.firmware],["Gateway",r?.address],["Internet service",r?.isp],["Verified",r?.verified],["Source",r?.source]]))+
-  panel("Firewall and VLAN access",'<p>'+esc(baseline?.policy||"Unavailable")+'</p><p class="muted-text">Live router firmware, WAN state, DHCP leases, connected Wi-Fi clients and firewall changes require a dedicated read-only router collector. No router credentials are installed in v4.0.1.</p>'+sectionLink("View documented networks","networks"));
+  panel("Firewall and VLAN access",'<p>'+esc(baseline?.policy||"Unavailable")+'</p><p class="muted-text">Live router firmware, WAN state, DHCP leases, connected Wi-Fi clients and firewall changes require a dedicated read-only router collector. No live router credentials or telemetry are required for the documented view.</p>'+sectionLink("View documented networks","networks"));
 }
 function wireguard(){
   return panel("Documented WireGuard peers",table(["Peer","Tunnel IP","Device / purpose","Live handshake"],(baseline?.wireguard?.peers||[]).map(p=>[...p.map(esc),"Not collected"]))+'<p class="connection-note">From the private master overview. No profiles, private keys or live handshakes are exposed. Router collector pending.</p>');
@@ -125,7 +256,7 @@ function documentation(){
   const docs=[["Master overview","BlandingsNetwork.md"],["Network addressing and firewall","01-Architecture/Addressing.md · 01-Architecture/Firewall.md"],["Physical topology and port map","02-Hardware/Topology.md · 02-Hardware/GarageSwitch.md"],["Proxmox","03-Services/Proxmox.md"],["Dashboard deployment and recovery","04-Rebuild-Guide/BlandingsNetwork-App.md"],["Existing storage utilities","04-Rebuild-Guide/ProxmoxStorage.md"],["Backup and recovery","05-Disaster-Recovery/Backups.md"],["Evidence and history","06-History/ · 07-Evidence/"]];
   return panel("Private repository documentation",'<p class="muted-text">The authoritative repository remains separate from the public frontend. Refer to these paths in your private repository; no recovery archives or keys are served here.</p>'+table(["Topic","Repository path"],docs.map(d=>d.map(esc))));
 }
-const views={overview,proxmox,storage,applications,networks,devices,router,wireguard,nas,backups,maintenance,documentation};
+const views={overview,"physical-network":physicalNetwork,proxmox,storage,applications,networks,devices,router,wireguard,nas,backups,maintenance,documentation};
 
 function drawChart(data) {
   const canvas=$("history-chart");if(!canvas)return;
@@ -155,14 +286,27 @@ async function loadChart(){
   catch{if(token===chartToken&&$("chart-caption"))$("chart-caption").textContent="Historical data unavailable. Try refreshing.";}
 }
 function render(){
-  const title=sections.find(s=>s.toLowerCase()===active)||"Overview";$("page-title").textContent=title;
-  $("nav").innerHTML=sections.map(s=>'<a href="#'+s.toLowerCase()+'" class="'+(s===title?"active":"")+'"'+(s===title?' aria-current="page"':"")+'>'+esc(s)+'</a>').join("");
+  const title=sections.find(s=>sectionKey(s)===active)||"Overview";$("page-title").textContent=title;
+  $("nav").innerHTML=sections.map(s=>'<a href="#'+sectionKey(s)+'" class="'+(s===title?"active":"")+'"'+(s===title?' aria-current="page"':"")+'>'+esc(s)+'</a>').join("");
   $("version").textContent=state?.version?"v"+state.version:"";
   let msg=failed?"Connection to dashboard lost — displayed readings may be outdated.":!state?"Connecting…":state.state==="waiting"?"Waiting for the first PVE monitoring snapshot.":state.state==="stale"?"Collector data is stale — last reading "+date(state.collected_at)+".":state.state==="partial"?"Partial snapshot — some collectors returned unavailable data.":"Snapshot "+date(state.collected_at);
   $("freshness").textContent=msg;
   $("freshness").className="badge "+(failed||state?.state==="stale"||state?.state==="partial"?"warning":state?.state==="current"?"ok":"muted");
   $("notice").innerHTML=(failed||state?.state==="stale"||state?.state==="waiting"||state?.state==="partial")?'<div class="banner '+(failed||state?.state==="stale"?"warning":"")+'">'+esc(msg)+(snapshot?.errors?.length?'<details><summary>'+snapshot.errors.length+' collector message(s)</summary><pre>'+esc(snapshot.errors.join("\n"))+'</pre></details>':"")+'</div>':"";
-  $("content").innerHTML=(views[active]||overview)();
+  const content=$("content"),oldMap=active==="physical-network"?content.querySelector(".map-wrap"):null;
+  const oldPorts=active==="physical-network"?content.querySelector(".garage-rows"):null;
+  const mapScroll=oldMap?.scrollLeft||0,portScroll=oldPorts?.scrollLeft||0,previousFocus=document.activeElement;
+  const focusNode=oldMap&&previousFocus?.closest(".map-device")?.dataset.physicalNode;
+  const focusPort=oldPorts&&previousFocus?.dataset.physicalPort;
+  const focusSelect=active==="physical-network"&&previousFocus?.id==="physical-select";
+  content.innerHTML=(views[active]||overview)();
+  if(active==="physical-network"){
+    const newMap=content.querySelector(".map-wrap"),newPorts=content.querySelector(".garage-rows");
+    if(newMap)newMap.scrollLeft=mapScroll;if(newPorts)newPorts.scrollLeft=portScroll;
+    if(focusSelect)$("physical-select")?.focus({preventScroll:true});
+    else if(focusNode)[...content.querySelectorAll(".map-device")].find(el=>el.dataset.physicalNode===focusNode)?.focus({preventScroll:true});
+    else if(focusPort)[...content.querySelectorAll("[data-physical-port]")].find(el=>el.dataset.physicalPort===focusPort)?.focus({preventScroll:true});
+  }
   if(active==="storage"){
     $("metric").addEventListener("change",e=>{metricKey=e.target.value;loadChart();});
     $("period").addEventListener("change",e=>{period=Number(e.target.value);loadChart();});
@@ -178,6 +322,38 @@ async function refresh(){
     [state,snapshot,baseline]=await Promise.all(r.map(x=>x.json()));failed=false;
   }catch{failed=true;}finally{refreshing=false;$("refresh").disabled=false;render();}
 }
+function selectPhysicalNode(id,focusMap=false){
+  if(!physicalData().byId.has(id))return;
+  selectedNode=id;
+  if(active!=="physical-network"){location.hash="physical-network";return;}
+  // Update just the selected node/details, preserving map scroll and port selection.
+  for(const el of $("content").querySelectorAll(".map-device[data-physical-node]")){
+    const match=el.dataset.physicalNode===id;el.classList.toggle("selected",match);el.setAttribute("aria-pressed",String(match));
+    if(match&&focusMap)el.focus({preventScroll:true});
+  }
+  const map=$("content").querySelector(".interactive-map");
+  if(map){
+    const {edges}=physicalData();
+    map.querySelectorAll(".map-edge").forEach((edge,i)=>edge.classList.toggle("selected-edge",edges[i]?.from===id||edges[i]?.to===id));
+  }
+  if($("physical-select"))$("physical-select").value=id;
+  $("physical-details").innerHTML=physicalNodeDetails();
+}
+$("content").addEventListener("click",event=>{
+  const jump=event.target.closest("[data-physical-jump]");
+  if(jump){event.preventDefault();$(jump.dataset.physicalJump)?.scrollIntoView({block:"start",behavior:"smooth"});return;}
+  const node=event.target.closest("[data-physical-node]");
+  if(node){const fromMap=node.classList.contains("map-device");selectPhysicalNode(node.dataset.physicalNode,!fromMap);if(!fromMap&&node.closest("#port-detail"))$("physical-details")?.scrollIntoView({block:"nearest",behavior:"smooth"});return;}
+  const port=event.target.closest("[data-physical-port]");
+  if(port){selectedPort=Number(port.dataset.physicalPort);const p=garageRows().flat().find(p=>p.number===selectedPort);if(!p)return;
+    $("content").querySelectorAll("[data-physical-port]").forEach(el=>{const match=Number(el.dataset.physicalPort)===selectedPort;el.classList.toggle("chosen",match);el.setAttribute("aria-pressed",String(match));});
+    $("port-detail").innerHTML=portDetails(p);
+  }
+});
+$("content").addEventListener("keydown",event=>{
+  if((event.key==="Enter"||event.key===" ")&&event.target.matches(".map-device[data-physical-node]")){event.preventDefault();selectPhysicalNode(event.target.dataset.physicalNode);}
+});
+$("content").addEventListener("change",event=>{if(event.target.id==="physical-select")selectPhysicalNode(event.target.value);});
 function route(){const key=location.hash.slice(1).toLowerCase();active=Object.hasOwn(views,key)?key:"overview";render();}
 window.addEventListener("hashchange",route);
 window.addEventListener("resize",()=>{if(active==="storage"&&historyData)drawChart(historyData);});

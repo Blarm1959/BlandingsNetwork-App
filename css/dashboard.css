@@ -4,3 +4,51 @@ main{padding:28px clamp(16px,3vw,44px);min-width:0;max-width:1800px;width:100%;m
 @media(max-width:900px){body{display:block}.sidebar{height:auto;position:static;padding:12px 16px;overflow:visible}.brand{margin:0 0 12px;font-size:17px}.brand-mark{width:34px;line-height:34px}.brand-sub{display:inline;margin-left:4px;letter-spacing:0;text-transform:none;font-size:inherit;color:#fff}.sidebar nav{flex-direction:row;overflow:auto;gap:4px;padding-bottom:3px}.sidebar nav a{padding:7px 10px}.side-footer{display:none}main{padding-top:20px}}
 @media(max-width:520px){main{padding:16px 12px}.topbar{align-items:flex-start;flex-direction:column;gap:10px}.top-actions{justify-content:flex-start}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metric,.panel{padding:13px}.metric .value{font-size:24px}.chart-wrap{height:220px}.detail-list{font-size:13px}.grid{gap:10px}.sidebar{padding:10px 12px}}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101b23;--panel:#192a35;--text:#e5eef2;--muted:#afc1cb;--line:#344a57;--accent:#65d7d3;--accent-soft:#23464c;--warn:#ffd392;--warn-soft:#523d25;--crit:#ffb3bb;--crit-soft:#512e37;--ok:#a3e9c7;--ok-soft:#214b3c;--shadow:none;--chart-grid:#344a57}}
+
+/* Physical network: evidence and live telemetry must remain visually distinct. */
+.coverage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.coverage-tile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--panel);min-width:0}
+.coverage-tile:hover{border-color:var(--accent);background:var(--accent-soft);text-decoration:none}
+.coverage-tile small{line-height:1.4}
+.physical-metrics .metric .value{font-size:clamp(20px,2.5vw,28px)}
+.physical-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.physical-layout .controls select{max-width:100%}
+.physical-layout .controls{min-width:0}
+.physical-details h2{overflow-wrap:anywhere}
+.physical-details .subheading{margin-top:18px}
+.physical-details .node-specific{margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+.physical-details .table-wrap{max-width:100%}
+.physical-details td{white-space:normal}
+.physical-details td:first-child{min-width:110px}
+.map-wrap{border-radius:8px}
+.network-map{min-width:620px;max-height:580px}
+.map-device .map-node{stroke:var(--muted);stroke-width:1.5}
+.interactive-map .map-device{cursor:pointer;outline:none}
+.interactive-map .map-device:hover .map-node,.interactive-map .map-device:focus-visible .map-node{stroke:var(--accent);stroke-width:3}
+.interactive-map .map-device.selected .map-node{fill:var(--accent-soft);stroke:var(--accent);stroke-width:3}
+.interactive-map .map-device:focus-visible .map-node{stroke-dasharray:3 2}
+.map-edge{stroke-width:1.8}
+.map-edge.selected-edge{stroke:var(--accent);stroke-width:2.6}
+.map-port{font-size:11px;paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}
+.dashed-key{display:inline-block;width:24px;border-top:2px dashed var(--muted);vertical-align:middle;margin-right:5px}
+.port-summary{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.garage-rows{overflow-x:auto;padding:4px 2px 8px}
+.garage-row{display:flex;gap:7px;min-width:max-content;margin-bottom:7px}
+.port-button{flex:1 0 88px;min-width:88px;text-align:left;min-height:74px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
+.port-button span{display:block;margin-top:3px}
+.port-button.chosen{outline:2px solid var(--accent);outline-offset:1px;box-shadow:inset 0 0 0 1px var(--accent)}
+.port-detail{border:1px solid var(--line);padding:14px;border-radius:8px;margin-top:10px}
+.port-detail p:last-child{margin-bottom:0}
+.source-note{font-size:12px;margin:12px 0 0}
+.text-button{border:0;background:none;color:var(--accent);padding:0;text-align:left;font-size:inherit;font-weight:650}
+.text-button:hover{background:none;text-decoration:underline}
+@media(min-width:1460px){.physical-layout{grid-template-columns:minmax(0,1.6fr) minmax(325px,1fr)}}
+@media(max-width:520px){
+  .coverage-grid{grid-template-columns:minmax(0,1fr)}
+  .physical-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .physical-metrics .metric:last-child{grid-column:1/-1}
+  .physical-layout .controls{width:100%}
+  .physical-layout .controls select{flex:1;min-width:0}
+  .network-map{max-height:none}
+}
+.map-hint{font-size:13px;color:var(--muted);margin:5px 0 0}
