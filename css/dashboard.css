@@ -52,3 +52,7 @@ main{padding:28px clamp(16px,3vw,44px);min-width:0;max-width:1800px;width:100%;m
   .network-map{max-height:none}
 }
 .map-hint{font-size:13px;color:var(--muted);margin:5px 0 0}
+
+.map-edge.hosting-edge{stroke:var(--accent);stroke-dasharray:none;stroke-width:2}
+.map-edge.hosting-edge.selected-edge{stroke-width:2.8}
+.solid-key{display:inline-block;width:24px;border-top:2px solid var(--accent);vertical-align:middle;margin:0 5px 0 9px}

@@ -76,7 +76,7 @@ function networkMap(interactive=false){
   for(const e of edges){
     const [x,y]=positions.get(e.from),[x2,y2]=positions.get(e.to),near=selected&&(e.from===selected||e.to===selected);
     const path=y===y2?'M '+x+' '+(y+31)+' V '+(y+43)+' H '+x2+' V '+(y2+31):'M '+x+' '+(y+31)+' L '+x2+' '+(y2-31);
-    html+='<path class="map-edge'+(near?' selected-edge':'')+'" d="'+path+'"><title>'+esc(nodeName(byId.get(e.from))+' → '+nodeName(byId.get(e.to))+(e.label?' · '+e.label:''))+' (documented; not live)</title></path>';
+    html+='<path class="map-edge'+(near?' selected-edge':'')+(e.kind==='hosting'?' hosting-edge':'')+'" d="'+path+'"><title>'+esc(nodeName(byId.get(e.from))+' → '+nodeName(byId.get(e.to))+(e.label?' · '+e.label:''))+' (documented; not live)</title></path>';
     if(e.label)html+='<text class="map-port" x="'+((x+x2)/2)+'" y="'+((y+y2)/2-5)+'">'+esc(e.label)+'</text>';
   }
   for(const n of nodes){
@@ -86,7 +86,7 @@ function networkMap(interactive=false){
     lines.forEach((line,i)=>{let text=line.length>28?line.slice(0,27)+'…':line;html+='<text class="map-label" x="'+x+'" y="'+(y+4+(i-(lines.length-1)/2)*16)+'">'+esc(text)+'</text>';});
     html+='</g>';
   }
-  return html+'</svg></div>'+ (interactive?'<p class="map-hint">Select a device to inspect its details.</p>':'')+'<p class="connection-note"><span class="dashed-key"></span> Documented wiring, not verified live. '+esc(t?.status||'Current wiring unverified.')+'</p>';
+  return html+'</svg></div>'+ (interactive?'<p class="map-hint">Select a device to inspect its details.</p>':'')+'<p class="connection-note"><span class="dashed-key"></span> Documented wiring, not verified live. '+(edges.some(e=>e.kind==='hosting')?'<span class="solid-key"></span> Logical hosting (not a cable). ':'')+esc(t?.status||'Current wiring unverified.')+'</p>';
 }
 function observation(available){
   if(failed)return ['Connection lost','warning'];
@@ -109,6 +109,7 @@ function monitoringCoverage(){
     live('Maintenance',typeof snapshot?.maintenance?.cron_active==='boolean','PVE schedule and log observations','maintenance'),
     documented('Physical network',physicalData().nodes.length>0,'Historical wiring; port status and speeds not collected','physical-network'),
     documented('Router / Internet / Wi-Fi',!!baseline?.router,'WAN, DHCP and Wi-Fi client telemetry pending','router'),
+    documented('Router client export',!!baseline?.router_clients?.captured_on,baseline?.router_clients?.captured_on?'Dated snapshot: '+baseline.router_clients.captured_on+'; not live':'No client export installed','devices'),
     documented('NAS',!!baseline?.nas,'Volume capacity and share health not collected','nas'),
     documented('WireGuard',!!baseline?.wireguard,'Live peer handshakes not collected','wireguard')
   ];
@@ -153,7 +154,7 @@ function physicalNodeDetails(){
   if(!n)return empty('Select a device in the map.');
   const connected=edges.filter(e=>e.from===n.id||e.to===n.id), rows=connected.map(e=>{
     const other=byId.get(e.from===n.id?e.to:e.from);
-    return ['<button type="button" class="text-button" data-physical-node="'+esc(other.id)+'">'+esc(nodeName(other))+'</button>',esc(e.label||'Port not specified'),esc(e.source||'Documented')];
+    return ['<button type="button" class="text-button" data-physical-node="'+esc(other.id)+'">'+esc(nodeName(other))+'</button>',esc(e.kind==='hosting'?'Logical hosting (not a physical port)':e.label||'Port not specified'),esc(e.source||'Documented')];
   });
   let specific='';
   if(n.id==='ISP'||n.id==='Router'){
@@ -168,18 +169,21 @@ function physicalNodeDetails(){
   }else if(n.id==='Loft'){
     specific=details([['Numbered loft ports','Not documented'],['Live port state / speed','Not collected'],['Management address / firmware','Unverified']]);
   }else if(n.id==='PVE'){
-    const h=host(),obs=observation(!!h.name),confirmed=list(baseline?.confirmed_devices).find(d=>d.name&&(String(d.name).toLowerCase()===String(h.name||'').toLowerCase()||nodeName(n).toLowerCase().endsWith(' '+String(d.name).toLowerCase())));
+    const h=host(),obs=observation(!!h.name),confirmed=list(baseline?.confirmed_devices).find(d=>d.name&&((n.mac&&String(d.mac||'').toLowerCase()===String(n.mac).toLowerCase())||String(d.name).toLowerCase()===String(h.name||'').toLowerCase()||nodeName(n).toLowerCase().endsWith(' '+String(d.name).toLowerCase())));
     specific='<h3>Host observation '+badge(...obs)+'</h3>'+details([['Host',h.name],['Documented address',confirmed?.address],['Snapshot',date(snapshot?.collected_at)],['CPU',pct(h.cpu_percent)],['Uptime',uptime(h.uptime)],['Physical switch port / speed','Not verified']])+'<div class="jump">'+sectionLink('Proxmox details','proxmox')+'</div>';
   }else if(n.id==='NAS'){
     specific='<h3>PVE mount observations '+badge(...observation(Array.isArray(net().nas_mounts)))+'</h3>'+details([['Inventory name',baseline?.nas?.name],['Capacity / health','Not collected'],['PVE mount observations',list(net().nas_mounts).length||'No entries reported'],['Snapshot',date(snapshot?.collected_at)]])+'<div class="jump">'+sectionLink('NAS details','nas')+'</div><p class="connection-note">PVE mount entries do not prove NAS responsiveness or volume health.</p>';
   }else specific=details([['Live device status','Not collected'],['Link state / speed','Not collected']]);
-  return '<h2>'+esc(nodeName(n))+'</h2>'+badge('Documented wiring','muted')+'<h3 class="subheading">Connections</h3>'+table(['Connected device','Port evidence','Source'],rows)+'<p class="connection-note">Connection records do not establish current wiring or online status.</p><div class="node-specific">'+specific+'</div><p class="muted-text source-note">'+esc(t?.record_path||'Private topology inventory')+'</p>';
+  const client=list(baseline?.router_clients?.clients).find(c=>n.mac&&macKey(c.mac)===macKey(n.mac));
+  const confirmed=list(baseline?.confirmed_devices).find(c=>n.mac&&macKey(c.mac)===macKey(n.mac));
+  if(client)specific+='<h3 class="subheading">Router export · '+esc(baseline.router_clients.captured_on)+'</h3>'+details([['Router label',client.name],['MAC',client.mac],['IP at export',client.address],['Status at export',client.status],['Interface (reported)',client.interface],['IP method (reported)',client.ip_method],['Inventory note',confirmed?.note]])+'<div class="jump">'+sectionLink('Router client inventory','devices')+'</div>';
+  return '<h2>'+esc(nodeName(n))+'</h2>'+badge(connected.some(e=>e.kind==='hosting')?'Documented topology / hosting':'Documented wiring','muted')+'<h3 class="subheading">Connections</h3>'+table(['Connected device','Connection evidence','Source'],rows)+'<p class="connection-note">Connection records do not establish current wiring or online status.</p><div class="node-specific">'+specific+'</div><p class="muted-text source-note">'+esc(t?.record_path||'Private topology inventory')+'</p>';
 }
 function physicalNetwork(){
   const {t,nodes,edges,byId}=physicalData();
   if(!byId.has(selectedNode))selectedNode=nodes[0]?.id??null;
   const map=nodes.length?'<div class="panel-heading"><h2>Interactive topology</h2><div class="controls"><label for="physical-select">Device</label><select id="physical-select">'+nodes.map(n=>'<option value="'+esc(n.id)+'"'+(n.id===selectedNode?' selected':'')+'>'+esc(nodeName(n))+'</option>').join('')+'</select></div></div>'+networkMap(true):'<h2>Interactive topology</h2>'+empty('Private topology inventory is unavailable.');
-  return '<div class="metrics physical-metrics">'+metric('Documented nodes',nodes.length||'—','Private topology inventory')+metric('Documented connections',nodes.length?edges.length:'—','Historical wiring evidence')+metric('Live switch ports','Not collected','No current switch telemetry')+'</div>'+
+  return '<div class="metrics physical-metrics">'+metric('Documented nodes',nodes.length||'—','Private topology inventory')+metric('Documented connections',nodes.length?edges.length:'—','Historical wiring and logical hosting')+metric('Live switch ports','Not collected','No current switch telemetry')+'</div>'+
     '<div class="physical-layout section"><section class="panel">'+map+'</section><section id="physical-details" class="panel physical-details" aria-live="polite">'+physicalNodeDetails()+'</section></div>'+
     '<div id="garage-ports">'+garagePanel()+'</div>'+panel('Wiring verification','<p>'+esc(t?.source||'No topology source available.')+'</p>'+list(t?.notes).map(note=>'<p class="connection-note">'+esc(note)+'</p>').join('')+'<p>Live switch link status, speeds, PoE, the router uplink and numbered loft ports remain unverified. No active scans or infrastructure changes are performed by this dashboard.</p>');
 }
@@ -213,23 +217,34 @@ function networks(){
   return panel("Physical connections",networkMap(true)+'<div class="jump">'+sectionLink("Inspect topology and garage / loft ports","physical-network")+'</div>')+panel("Logical networks and SSIDs",table(["Network / SSID","VLAN","CIDR","Gateway","Role"],(b?.networks||[]).map(n=>[esc(n.name),esc(n.vlan),esc(n.cidr),esc(n.gateway),esc(n.role)]))+'<p class="connection-note">'+esc(b?.policy||"Policy unavailable")+'</p>')+
   panel("PVE network interfaces",table(["Interface","State","Bridge / master","MAC"],(net().interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.master),esc(n.mac)])));
 }
+const macKey = value => String(value||'').toUpperCase();
+function exportBadge(client){
+  return client?.status==='online'?badge('Online at export','ok'):client?.status==='offline'?badge('Offline at export'):badge('Not listed');
+}
 function devices(){
-  const b=baseline,observed=net().neighbours||[],old=b?.historical_devices||[],historicalByMac=Object.fromEntries(old.map(d=>[d.mac.toLowerCase(),d.name]));
-  const match=d=>JSON.stringify(d).toLowerCase().includes(filter.toLowerCase());
-  return '<section class="panel section"><div class="panel-heading"><h2>Observed network neighbours</h2><input id="device-search" class="search" placeholder="Filter devices…" aria-label="Filter devices" value="'+esc(filter)+'"></div><p class="connection-note">Passive PVE neighbour-cache observation only; does not establish online state or coverage of every VLAN. Candidate names matched by historical MAC are not confirmed identities.</p>'+table(["Observed address","MAC","Interface","Neighbour state","Historical name candidate"],observed.filter(match).map(n=>[esc(n.ip),esc(n.mac),esc(n.interface),esc(Array.isArray(n.state)?n.state.join(", "):n.state),esc(historicalByMac[(n.mac||"").toLowerCase()])]))+'</section>'+
-  panel("Confirmed devices",table(["Device","Details","Address","Verified","Notes"],(b?.confirmed_devices||[]).filter(match).map(n=>[esc(n.name),esc(n.detail),esc(n.address),esc(n.verified),esc(n.note)])))+
-  panel("Historical router inventory ("+old.length+" records)",'<p class="muted-text">February 2026 export. Addresses below are historical, not current reservations or online status.</p>'+table(["Label","MAC","Historical reservation","Historical lease","Code"],old.filter(match).map(n=>[esc(n.name),esc(n.mac),esc(n.reserved),esc(n.lease),esc(n.code)])));
+  const b=baseline,observed=list(net().neighbours),old=list(b?.historical_devices),exported=b?.router_clients,clients=list(exported?.clients),retired=list(b?.retired_devices);
+  const oldByMac=new Map(old.map(d=>[macKey(d.mac),d])),byMac=new Map(clients.map(d=>[macKey(d.mac),d])),retiredByMac=new Map(retired.map(d=>[macKey(d.mac),d]));
+  const match=(...data)=>JSON.stringify(data).toLowerCase().includes(filter.toLowerCase());
+  const online=clients.filter(c=>c.status==='online').length,offline=clients.filter(c=>c.status==='offline').length;
+  const routerTable=exported?.captured_on?'<p class="connection-note">Captured '+esc(exported.captured_on)+' · '+esc(exported.source)+'. Offline records have no current IP; not listed is not offline. Only an explicitly confirmed retirement is marked retired. Interface and IP method are as reported, not verified while offline.</p>'+
+    '<div class="port-summary">'+badge(clients.length+' MAC records')+badge(online+' online at export','ok')+badge(offline+' offline at export')+'</div>'+
+    table(['Client label','MAC','IP at export','Status at export','Interface (reported)','IP method (reported)','Historical MAC match','Lifecycle'],clients.filter(c=>match(c,oldByMac.get(macKey(c.mac)),retiredByMac.get(macKey(c.mac)))).map(c=>[esc(c.name),esc(c.mac),esc(c.address),exportBadge(c),esc(c.interface),esc(c.ip_method),esc(oldByMac.get(macKey(c.mac))?.name),retiredByMac.has(macKey(c.mac))?badge('Confirmed retired'):esc(null)])):empty('No dated router client export installed.');
+  return '<section class="panel section"><div class="panel-heading"><h2>Router client inventory</h2><input id="device-search" class="search" placeholder="Filter devices…" aria-label="Filter devices" value="'+esc(filter)+'"></div>'+routerTable+'</section>'+
+  panel("Confirmed devices",table(["Device","Details","Address","MAC","Verified","Notes"],list(b?.confirmed_devices).filter(d=>match(d)).map(n=>[esc(n.name),esc(n.detail),esc(n.address),esc(n.mac),esc(n.verified),esc(n.note)])))+
+  (retired.length?panel("Confirmed retirements",'<p class="connection-note">Explicit user confirmation, independent of router offline status.</p>'+table(["Device","Historical router label","MAC","Confirmed","Notes"],retired.filter(d=>match(d)).map(n=>[esc(n.name),esc(n.router_label),esc(n.mac),esc(n.verified),esc(n.note)]))):'')+
+  panel("Observed network neighbours",'<p class="connection-note">Passive PVE neighbour-cache observation only; does not establish online state or coverage of every VLAN. Labels matched by exact MAC are candidates.</p>'+table(["Observed address","MAC","Interface","Neighbour state","Router / historical label candidate"],observed.filter(n=>match(n,byMac.get(macKey(n.mac)),oldByMac.get(macKey(n.mac)))).map(n=>[esc(n.ip),esc(n.mac),esc(n.interface),esc(Array.isArray(n.state)?n.state.join(", "):n.state),esc(byMac.get(macKey(n.mac))?.name||oldByMac.get(macKey(n.mac))?.name)])))+
+  panel("Historical router inventory ("+old.length+" records)",'<p class="muted-text">February 2026 export. Historical addresses are not current reservations. The dated reconciliation matches exact MACs only; names alone are not identities.</p>'+table(["Historical label","MAC","Historical reservation","Historical lease","Code","Latest export label","IP at export","Status at export"],old.filter(n=>match(n,byMac.get(macKey(n.mac)))).map(n=>{const c=byMac.get(macKey(n.mac));return [esc(n.name),esc(n.mac),esc(n.reserved),esc(n.lease),esc(n.code),esc(c?.name),esc(c?.address),exported?.captured_on?exportBadge(c):badge('No export')];})));
 }
 function router(){
   const r=baseline?.router;
   return panel("Documented router configuration",details([["Model",r?.name],["Firmware",r?.firmware],["Gateway",r?.address],["Internet service",r?.isp],["Verified",r?.verified],["Source",r?.source]]))+
-  panel("Firewall and VLAN access",'<p>'+esc(baseline?.policy||"Unavailable")+'</p><p class="muted-text">Live router firmware, WAN state, DHCP leases, connected Wi-Fi clients and firewall changes require a dedicated read-only router collector. No live router credentials or telemetry are required for the documented view.</p>'+sectionLink("View documented networks","networks"));
+  panel("Firewall and VLAN access",'<p>'+esc(baseline?.policy||"Unavailable")+'</p><p class="muted-text">Live router firmware, WAN state, DHCP leases, connected Wi-Fi clients and firewall changes require a dedicated read-only router collector. No live router credentials or telemetry are required for the documented view.</p>'+sectionLink("View documented networks","networks")+'<div class="jump">'+sectionLink("Dated router client inventory","devices")+'</div>');
 }
 function wireguard(){
   return panel("Documented WireGuard peers",table(["Peer","Tunnel IP","Device / purpose","Live handshake"],(baseline?.wireguard?.peers||[]).map(p=>[...p.map(esc),"Not collected"]))+'<p class="connection-note">From the private master overview. No profiles, private keys or live handshakes are exposed. Router collector pending.</p>');
 }
 function nas(){
-  return panel("Synology NAS",details([["Name",baseline?.nas?.name],["Details",baseline?.nas?.detail],["Capacity",baseline?.nas?.note],["Live NAS volume telemetry","Not yet collected"]]))+
+  return panel("Synology NAS",details([["Name",baseline?.nas?.name],["Details",baseline?.nas?.detail],["Documented address",baseline?.nas?.address],["MAC",baseline?.nas?.mac],["Capacity",baseline?.nas?.note],["Live NAS volume telemetry","Not yet collected"]]))+
   panel("PVE-visible NAS mounts",table(["Mountpoint","Type","Source"],(net().nas_mounts||[]).map(m=>[esc(m.target),esc(m.type),esc(m.source)]))+'<p class="connection-note">Mounted entries are from PVE mountinfo; this does not prove share responsiveness or NAS volume capacity.</p>');
 }
 function backups(){
