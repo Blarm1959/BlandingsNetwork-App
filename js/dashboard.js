@@ -285,9 +285,30 @@ function nasFollowUp(n){
   if(!list(n?.follow_up).length)return "";
   return panel("NAS follow-up · outstanding",'<p class="connection-note">Documented tasks, not live alerts or automated actions.</p>'+list(n.follow_up).map(g=>'<h3 class="subheading">'+esc(g.category)+'</h3><ul>'+list(g.tasks).map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>').join(""));
 }
+function nasSoftwareReview(r){
+  if(!r?.verified_on)return "";
+  const b=r.backrest,t=r.restic,root=r.root_filesystem,data=r.data_filesystem;
+  const packageVersions=items=>table(["Package","Installed version"],list(items).map(p=>[esc(p.name),esc(p.version)]));
+  return panel("Documented NAS software review · "+r.verified_on,
+    '<p class="connection-note">'+esc(r.scope)+'</p>'+
+    table(["Component","Installed version / observation","Status"],list(r.components).map(c=>[esc(c.name),esc(c.version),esc(c.status)]))+
+    details([["Root filesystem used",pct(root?.used_percent)],["Root free",root?.available],["Data filesystem used",pct(data?.used_percent)],["Data free",data?.available],["Source",r.source]])+
+    (b?details([["Backrest web access after rollback",b.web_confirmed_after_rollback===true?"Confirmed":"Not confirmed"],["Backup plans",b.backup_plans],["Repositories",b.repositories],["Automatic pruning",b.automatic_pruning_disabled===true?"Disabled":"Review"],["Structural check schedule",b.structural_check_cron]])+'<p class="connection-note">'+esc(b.note)+'</p>':"")+
+    (t?details([["Archive snapshots",t.snapshot_count],["Snapshot IDs match",t.snapshot_ids_match===true?"Yes":"Review"],["Annual archive dry-run",t.annual_dry_run_passed===true?"Passed":"Review"],["Tags changed",t.tag_changed===false?"No":"Review"],["Full data check during upgrade",t.full_check_run===false?"Not run":"Review"],["First actual annual run",t.first_actual_run]]):"")+
+    '<details><summary>Package Center versions</summary>'+packageVersions(r.packages)+'</details>'+
+    '<details><summary>Entware versions</summary>'+packageVersions(r.entware_packages)+'</details>'+
+    '<p class="connection-note">'+esc(r.follow_up_note)+'</p>')+
+  panel("Post-reboot disk observations · "+r.verified_on,
+    '<p class="connection-note">Serial is the drive identity; device paths are observations at audit time. SMART overall health does not establish disk reliability.</p>'+
+    table(["Array","Membership"],list(r.post_reboot_arrays).map(a=>[esc(a.name),esc(a.status)]))+
+    table(["Device at audit","Serial","Firmware","SMART","Power-on hours","Temperature (°C)","Raw read errors","Seek errors","Multi-zone errors"],list(r.drives).map(d=>[esc(d.device_at_audit),esc(d.serial),esc(d.firmware),esc(d.smart_overall),esc(d.power_on_hours),esc(d.temperature_c),esc(d.raw_read_error_rate),esc(d.seek_error_rate),esc(d.multi_zone_error_rate)]))+
+    '<details><summary>Additional SMART counters</summary>'+table(["Serial","Reallocated sectors","Reallocation events","Pending sectors","Offline uncorrectable","CRC errors","Spin retries"],list(r.drives).map(d=>[esc(d.serial),esc(d.reallocated_sectors),esc(d.reallocated_events),esc(d.pending_sectors),esc(d.offline_uncorrectable),esc(d.udma_crc_errors),esc(d.spin_retry_count)]))+'</details>'+
+    '<p class="connection-note">'+esc(r.disk_error_note)+'</p>');
+}
 function nas(){
   const n=baseline?.nas,h=n?.health,d=h?.drive,b=n?.backup_review,u=b?.nas_usb,k=n?.housekeeping;
   return panel("Synology NAS",details([["Name",n?.name],["Details",n?.detail],["Documented address",n?.address],["MAC",n?.mac],["Capacity",n?.note],["Filesystem",n?.filesystem],["RAID configuration",n?.raid],["Drives",n?.drive_count? n.drive_count+" × "+(n.drive_description||""):null],["Drive model",n?.drive_model],["Baseline date",n?.verified_on],["Live NAS volume / RAID / SMART telemetry","Not yet collected"]]))+
+  nasSoftwareReview(n?.software_review)+
   (h?panel("Documented RAID recovery · "+h.verified_on,'<p class="connection-note">'+esc(h.monitoring_scope)+'</p>'+details([["DSM status at recovery",h.dsm_status],["RAID redundancy",h.raid_restored===true?"Restored":"Review recorded evidence"],["Incident dates",h.incident_start+" to "+h.incident_end],["Previous state",h.previous_array_state],["Original incident",h.incident_summary],["Rebuild duration",h.rebuild_duration],["Replacement drive required",h.replacement_drive_required===false?"No":"Review"],["Data loss reported",h.data_loss_reported===false?"None reported":"Review"],["Root cause / reliability",h.root_cause],["Source",h.source]])+table(["Array","Purpose","RAID","Membership at recovery"],list(h.arrays).map(a=>[esc(a.name),esc(a.purpose),esc(a.raid),esc(a.status)]))+'<p class="connection-note">'+esc(h.safety)+'</p>'):"")+
   (d?panel("Affected drive · post-rebuild SMART",details([["Bay",d.bay],["Linux device at incident",d.device],["Serial",d.serial],["Model",d.model],["Selective test",d.selective_test],["Selective LBA range",d.selective_test_lba_start+"–"+d.selective_test_lba_end],["Extended test",d.extended_test],["Secure Erase",d.secure_erase],["ATA security after investigation",d.ata_security_after],["Error counters increased during rebuild",d.error_counters_increased===false?"No":"Review"],["New I/O errors in supplied recovery logs",d.new_io_errors_in_supplied_logs===false?"None identified":"Review"]])+'<p class="connection-note">'+esc(d.smart_scope)+'</p>'+table(["SMART attribute","Raw value"],list(d.smart_attributes).map(a=>[esc(a.name),esc(a.raw)]))):"")+
   (b?panel("Independent NAS backup",'<p>'+badge(b.status||"Not verified","warning")+'</p>'+details([["Macrium USB",b.macrium_usb],["OneDrive-backed shares",b.onedrive_shares],["PhotosTidy / Immich",b.photostidy],["NAS-attached USB",u?.capacity_label],["USB mountpoint",u?.path],["Available at inspection",num(u?.available_gib_approx)?"Approx. "+auditSize(u.available_gib_approx,"GiB"):null],["USB backup verified complete",u?.verified_backup_complete===false?"No; outstanding":"Review"]])):"")+
