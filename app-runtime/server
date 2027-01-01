@@ -26,6 +26,7 @@ APPS = CONFIG / "applications.json"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/css/dashboard.css": ("css/dashboard.css", "text/css; charset=utf-8"),
           "/js/dashboard.js": ("js/dashboard.js", "text/javascript; charset=utf-8"),
+          "/assets/Encryption-Recovery-BitLocker-vs-Android.svg": ("assets/Encryption-Recovery-BitLocker-vs-Android.svg", "image/svg+xml"),
           "/build-info.json": ("build-info.json", "application/json")}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS latest (id INTEGER PRIMARY KEY CHECK(id=1), collected_at INTEGER NOT NULL,

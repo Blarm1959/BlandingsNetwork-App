@@ -12,6 +12,7 @@ print(json.load(open(sys.argv[1]))["version"])
 PY
 )
 for f in "$base/index.html" "$base/css/dashboard.css" "$base/js/dashboard.js" \
+         "$base/assets/Encryption-Recovery-BitLocker-vs-Android.svg" \
          "$runtime/server" "$runtime/blandingsnetwork.service" \
          "$runtime/blandingsnetwork-import.service" "$runtime/blandingsnetwork-import.timer"; do
     [[ -s "$f" ]] || { echo "Missing release input: $f"; exit 1; }
@@ -21,7 +22,7 @@ import sys
 compile(open(sys.argv[1],"rb").read(),sys.argv[1],"exec")
 PY
 getent passwd blandingsnetwork >/dev/null || useradd --system --user-group --no-create-home --home-dir /var/lib/blandingsnetwork --shell /usr/sbin/nologin blandingsnetwork
-install -d -m 0755 /opt/blandingsnetwork /opt/blandingsnetwork-app /opt/blandingsnetwork-app/css /opt/blandingsnetwork-app/js
+install -d -m 0755 /opt/blandingsnetwork /opt/blandingsnetwork-app /opt/blandingsnetwork-app/css /opt/blandingsnetwork-app/js /opt/blandingsnetwork-app/assets
 install -d -o blandingsnetwork -g blandingsnetwork -m 0750 /var/lib/blandingsnetwork
 install -d -o root -g blandingsnetwork -m 0750 /etc/blandingsnetwork /var/lib/blandingsnetwork-pve
 # Actual address and network inventory are local configuration, never shipped.
@@ -63,6 +64,7 @@ install -m 0644 "$runtime/server" /opt/blandingsnetwork/server.py
 install -m 0644 "$base/index.html" "$base/build-info.json" /opt/blandingsnetwork-app/
 install -m 0644 "$base/css/dashboard.css" /opt/blandingsnetwork-app/css/
 install -m 0644 "$base/js/dashboard.js" /opt/blandingsnetwork-app/js/
+install -m 0644 "$base/assets/Encryption-Recovery-BitLocker-vs-Android.svg" /opt/blandingsnetwork-app/assets/
 # Do not create/replace private inventory or application endpoints.
 runuser -u blandingsnetwork -- /usr/bin/python3 /opt/blandingsnetwork/server.py init
 install -m 0644 "$runtime/blandingsnetwork.service" "$runtime/blandingsnetwork-import.service" "$runtime/blandingsnetwork-import.timer" /etc/systemd/system/
@@ -70,9 +72,11 @@ systemctl daemon-reload
 systemctl enable blandingsnetwork.service
 systemctl restart blandingsnetwork.service
 url="http://$bind:$port/api/status"
+asset_url="http://$bind:$port/assets/Encryption-Recovery-BitLocker-vs-Android.svg"
 for i in {1..15}; do
     if status=$(curl -fsS --max-time 2 "$url" 2>/dev/null) &&
-       python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]==sys.argv[1]' "$version" <<< "$status"; then
+       python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]==sys.argv[1]' "$version" <<< "$status" &&
+       curl -fsS --max-time 2 "$asset_url" 2>/dev/null | cmp -s "$base/assets/Encryption-Recovery-BitLocker-vs-Android.svg" -; then
         systemctl enable --now blandingsnetwork-import.timer
         systemctl start blandingsnetwork-import.service
         curl -fsS --max-time 2 "$url"

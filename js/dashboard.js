@@ -1,5 +1,5 @@
 "use strict";
-const sections = ["Overview","Physical Network","Proxmox","Storage","Backups","Applications","Router","Networks","Devices","WireGuard","NAS","Maintenance","Documentation"];
+const sections = ["Overview","Physical Network","Proxmox","Storage","Backups","Encryption and Disaster Recovery","Applications","Router","Networks","Devices","WireGuard","NAS","Maintenance","Documentation"];
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = v => typeof v === "number" && Number.isFinite(v);
@@ -324,7 +324,7 @@ function backups(){
       if(j.pool){unknown=true;continue;}
       if(!exclude.includes(String(g.id))&&(ids.includes(String(g.id))||j.all===1||j.all==="1"||j.all===true))covered=true;
     }return covered?badge("Scheduled","ok"):unknown?badge("Pool membership unknown","muted"):badge("No explicit coverage","warning");}
-  return panel("Scheduled backup jobs",table(["Job","Enabled","Node","Schedule","Guests","Storage","Mode"],(b?.jobs||[]).map(j=>[esc(j.id),esc(j.enabled===0||j.enabled==="0"||j.enabled===false?"No":"Yes"),esc(j.node||"Any"),esc(j.schedule),esc(j.pool?"Pool: "+j.pool:j.all?"All (exclusions may apply)":j.vmid),esc(j.storage),esc(j.mode)])))+
+  return panel("Recovery assurance",'<p>Check encryption, independent recovery credentials and verified restore evidence in '+sectionLink("Encryption and Disaster Recovery","Encryption and Disaster Recovery")+'.</p>')+panel("Scheduled backup jobs",table(["Job","Enabled","Node","Schedule","Guests","Storage","Mode"],(b?.jobs||[]).map(j=>[esc(j.id),esc(j.enabled===0||j.enabled==="0"||j.enabled===false?"No":"Yes"),esc(j.node||"Any"),esc(j.schedule),esc(j.pool?"Pool: "+j.pool:j.all?"All (exclusions may apply)":j.vmid),esc(j.storage),esc(j.mode)])))+
   panel("Guest backup coverage",table(["ID","Guest","Schedule coverage"],guests().map(g=>[esc(g.id),esc(g.name),coverage(g)]))+
   '<p class="connection-note">Schedule inclusion is not proof of a successful or recoverable backup. Pool membership and complex job selection require follow-up.</p>')+
   panel("Recent PVE backup tasks",table(["ID","Started","Ended","Task status"],(b?.tasks||[]).map(t=>[esc(t.id),esc(date(t.starttime)),esc(date(t.endtime)),badge(t.status||"No final status",t.status==="OK"?"ok":t.status?"warning":"muted")]))+'<p class="connection-note">Recent job-level task results, not complete per-guest archive or restore verification.</p>')+
@@ -333,6 +333,35 @@ function backups(){
     (hb.extraction_test?'<h3 class="subheading">Isolated extraction test</h3>'+details([["Result",hb.extraction_test.status],["Archive entries",hb.extraction_test.entries],["Regular files extracted",hb.extraction_test.files],["Directories extracted",hb.extraction_test.directories],["Links recorded (not recreated)",hb.extraction_test.links_recorded],["Unsupported entries",hb.extraction_test.unsupported_entries],["Extracted size",auditSize(hb.extraction_test.extracted_mib,"MiB")],["Operational configuration DB recovery",hb.extraction_test.operational_config_db_restore_tested===false?"Not tested":"Review"]]):"")+
     (hb.archive_precedes_retirement_and_retention_change?'<p class="connection-note">Retained set predates latest guest retirement and retention change. '+(hb.archive_precedes_immich_resize?"It also predates the approved guest disk expansion. ":"")+(hb.archive_precedes_media_retirements?"It also predates subsequent guest retirements. ":"")+'Verify next successful scheduled host backup captures the current configuration.</p>':"")):"");
 
+}
+// Private assessments are dated evidence, not live encryption or recovery measurements.
+let selectedRecoveryDevice=null;
+const recoverySecurityLabels={not_verified:["Not verified","muted"],known_gap:["Protection gap","warning"],partly_evidenced:["Protection partly evidenced","muted"]};
+const recoverabilityLabels={not_assessed:["Not assessed","muted"],gap_identified:["Recovery gap","warning"],backup_evidenced:["Backup evidenced; restore unverified","warning"],partial_recovery:["Limited recovery tested","muted"]};
+const recoveryBadge=(status,labels)=>{const pair=Object.hasOwn(labels,status)?labels[status]:["Not assessed","muted"];return badge(pair[0],pair[1]);};
+const recoveryDate=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)?value:"Not verified";
+const recoveryRecords=()=>list(baseline?.encryption_recovery?.assessments).filter(r=>r&&typeof r.id==="string"&&r.id);
+function encryptionRecovery(){
+  const review=baseline?.encryption_recovery,records=recoveryRecords();
+  const diagram="assets/Encryption-Recovery-BitLocker-vs-Android.svg";
+  const intro=panel("Encrypted storage: access vs recovery",
+    '<p><strong>Data security and data recoverability must be assessed separately.</strong> A backup does not necessarily mean the data is recoverable.</p>'+
+    '<figure class="recovery-diagram"><a href="'+diagram+'" target="_blank" rel="noopener noreferrer"><img src="'+diagram+'" alt="BitLocker can use a matching independently stored recovery password to unlock surviving encrypted data on another computer; hardware-bound Android encryption normally requires the original device keys."></a><figcaption><a href="'+diagram+'" target="_blank" rel="noopener noreferrer">Open full-size diagram</a></figcaption></figure>'+
+    '<p>BitLocker recovery requires the matching protector and readable data and metadata. Hardware-bound Android encryption normally has no equivalent portable recovery key; a known PIN alone does not establish independent recovery. Verify each actual device and its backup coverage.</p>');
+  if(!records.length)return intro+panel("Private recovery assessments",empty("No private encryption and recovery baseline installed. Refresh the private inventory to see the dated device assessments."));
+  const selected=records.find(r=>r.id===selectedRecoveryDevice)||records[0];
+  const text=v=>typeof v==="string"&&v?v:"Not verified";
+  const rowStatus=(r)=>recoveryBadge(r.security_status,recoverySecurityLabels)+recoveryBadge(r.recoverability_status,recoverabilityLabels);
+  return intro+panel("Device assessment · "+(review?.reviewed_on||"Date not recorded"),
+    '<p class="connection-note">'+esc(review.scope)+'</p><p class="muted-text">'+esc(review.method)+'</p>'+
+    table(["Device / recovery set","Data security","Data recoverability","Last successful backup","Last verified recovery test"],records.map(r=>[esc(r.name),recoveryBadge(r.security_status,recoverySecurityLabels),recoveryBadge(r.recoverability_status,recoverabilityLabels),esc(recoveryDate(r.last_successful_backup)),esc(recoveryDate(r.last_verified_recovery_test))]))+
+    '<p class="muted-text">Dates reflect documented evidence only. A copy, integrity check, partial extraction or sample restore proves only its own scope. Select a device to review the evidence and improvements.</p>')+
+    panel("Assessment details",'<div class="recovery-selector"><label for="recovery-device-select">Device / recovery set</label><select id="recovery-device-select">'+records.map(r=>'<option value="'+esc(r.id)+'"'+(r.id===selected.id?' selected':'')+'>'+esc(r.name)+'</option>').join("")+'</select></div>'+
+    '<div class="recovery-status">'+rowStatus(selected)+'</div>'+
+    details([["Scope",text(selected.scope)],["Encryption method",text(selected.encryption_method)],["Independent recovery key",text(selected.independent_recovery_key)],["Dependence on original hardware",text(selected.hardware_dependency)],["File-level backups",text(selected.file_level_backups)],["System / disk-image backups",text(selected.system_disk_image_backups)],["Hardware failure recovery",text(selected.hardware_failure_recovery)],["Last successful backup",recoveryDate(selected.last_successful_backup)],["Backup evidence",text(selected.backup_evidence)],["Last verified recovery test",recoveryDate(selected.last_verified_recovery_test)],["Recovery test evidence",text(selected.recovery_test_evidence)]])+
+    '<h3 class="subheading">Recommended improvements</h3>'+(list(selected.recommended_improvements).length?'<ul>'+list(selected.recommended_improvements).map(v=>'<li>'+esc(v)+'</li>').join("")+'</ul>':empty("Not yet assessed."))+
+    '<h3 class="subheading">Private repository evidence</h3><ul>'+list(selected.evidence).map(v=>'<li>'+esc(v)+'</li>').join("")+'</ul>'+
+    '<p class="muted-text">Read-only assessment. No recovery keys, PINs or passwords are collected. See '+esc(review.source)+' in the private repository.</p>');
 }
 function maintenance(){
   const m=snapshot?.maintenance,a=pveAudit();
@@ -343,10 +372,10 @@ function maintenance(){
   (a?panel("Verified schedules and follow-up · "+a.verified_on,auditNotice(a)+(a.maintenance_handover_source?'<p class="connection-note">Schedules and prior maintenance decisions carried forward from '+esc(earlierHandover(a))+'.</p>':"")+table(["Routine","Schedule","Log"],list(a.maintenance).map(m=>[esc(m.task),esc(m.schedule),esc(m.log)]))+(list(a.completed).length?'<h3 class="subheading">Completed maintenance decisions</h3><ul>'+list(a.completed).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+'<h3 class="subheading">Outstanding decisions and recovery checks</h3><ul>'+list(a.outstanding).map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>'):"")+nasFollowUp(baseline?.nas);
 }
 function documentation(){
-  const docs=[["Master overview","BlandingsNetwork.md"],["Network addressing and firewall","01-Architecture/Addressing.md · 01-Architecture/Firewall.md"],["Physical topology and port map","02-Hardware/Topology.md · 02-Hardware/GarageSwitch.md"],["Proxmox","03-Services/Proxmox.md"],["Dashboard deployment and recovery","04-Rebuild-Guide/BlandingsNetwork-App.md"],["Existing storage utilities","04-Rebuild-Guide/ProxmoxStorage.md"],["Backup and recovery","05-Disaster-Recovery/Backups.md · 05-Disaster-Recovery/PVEHostAndLXC.md"],["PVE audit and maintenance handover","07-Evidence/PVEFinalAudit-2026-12-28.md · 07-Evidence/PVEMaintenanceHandover-2026-12-28.md"],["NAS incident history and outstanding tasks","05-Disaster-Recovery/Incidents.md · 07-Evidence/Verification.md"],["Evidence and history","06-History/ · 07-Evidence/"]];
+  const docs=[["Master overview","BlandingsNetwork.md"],["Network addressing and firewall","01-Architecture/Addressing.md · 01-Architecture/Firewall.md"],["Physical topology and port map","02-Hardware/Topology.md · 02-Hardware/GarageSwitch.md"],["Proxmox","03-Services/Proxmox.md"],["Dashboard deployment and recovery","04-Rebuild-Guide/BlandingsNetwork-App.md"],["Existing storage utilities","04-Rebuild-Guide/ProxmoxStorage.md"],["Backup and recovery","05-Disaster-Recovery/Backups.md · 05-Disaster-Recovery/PVEHostAndLXC.md"],["Encryption and disaster recovery","05-Disaster-Recovery/EncryptionAndDisasterRecovery.md"],["PVE audit and maintenance handover","07-Evidence/PVEFinalAudit-2026-12-28.md · 07-Evidence/PVEMaintenanceHandover-2026-12-28.md"],["NAS incident history and outstanding tasks","05-Disaster-Recovery/Incidents.md · 07-Evidence/Verification.md"],["Evidence and history","06-History/ · 07-Evidence/"]];
   return panel("Private repository documentation",'<p class="muted-text">The authoritative repository remains separate from the public frontend. Refer to these paths in your private repository; no recovery archives or keys are served here.</p>'+table(["Topic","Repository path"],docs.map(d=>d.map(esc))));
 }
-const views={overview,"physical-network":physicalNetwork,proxmox,storage,applications,networks,devices,router,wireguard,nas,backups,maintenance,documentation};
+const views={overview,"physical-network":physicalNetwork,proxmox,storage,applications,networks,devices,router,wireguard,nas,backups,"encryption-and-disaster-recovery":encryptionRecovery,maintenance,documentation};
 
 function drawChart(data) {
   const canvas=$("history-chart");if(!canvas)return;
@@ -378,7 +407,7 @@ async function loadChart(){
 function render(){
   const title=sections.find(s=>sectionKey(s)===active)||"Overview";$("page-title").textContent=title;
   $("nav").innerHTML=sections.map(s=>'<a href="#'+sectionKey(s)+'" class="'+(s===title?"active":"")+'"'+(s===title?' aria-current="page"':"")+'>'+esc(s)+'</a>').join("");
-  $("version").textContent=state?.version?"v"+state.version:"";
+  $("version").textContent=state?.version?(failed?"Last seen v":"v")+state.version:"Version unavailable";
   let msg=failed?"Connection to dashboard lost — displayed readings may be outdated.":!state?"Connecting…":state.state==="waiting"?"Waiting for the first PVE monitoring snapshot.":state.state==="stale"?"Collector data is stale — last reading "+date(state.collected_at)+".":state.state==="partial"?"Partial snapshot — some collectors returned unavailable data.":"Snapshot "+date(state.collected_at);
   $("freshness").textContent=msg;
   $("freshness").className="badge "+(failed||state?.state==="stale"||state?.state==="partial"?"warning":state?.state==="current"?"ok":"muted");
@@ -397,6 +426,7 @@ function render(){
     else if(focusNode)[...content.querySelectorAll(".map-device")].find(el=>el.dataset.physicalNode===focusNode)?.focus({preventScroll:true});
     else if(focusPort)[...content.querySelectorAll("[data-physical-port]")].find(el=>el.dataset.physicalPort===focusPort)?.focus({preventScroll:true});
   }
+  if(active==="encryption-and-disaster-recovery"&&previousFocus?.id==="recovery-device-select")$("recovery-device-select")?.focus({preventScroll:true});
   if(active==="storage"){
     $("metric").addEventListener("change",e=>{metricKey=e.target.value;loadChart();});
     $("period").addEventListener("change",e=>{period=Number(e.target.value);loadChart();});
@@ -443,7 +473,8 @@ $("content").addEventListener("click",event=>{
 $("content").addEventListener("keydown",event=>{
   if((event.key==="Enter"||event.key===" ")&&event.target.matches(".map-device[data-physical-node]")){event.preventDefault();selectPhysicalNode(event.target.dataset.physicalNode);}
 });
-$("content").addEventListener("change",event=>{if(event.target.id==="physical-select")selectPhysicalNode(event.target.value);});
+$("content").addEventListener("change",event=>{if(event.target.id==="physical-select")selectPhysicalNode(event.target.value);
+  if(event.target.id==="recovery-device-select"&&recoveryRecords().some(r=>r.id===event.target.value)){selectedRecoveryDevice=event.target.value;render();$("recovery-device-select")?.focus({preventScroll:true});}});
 function route(){const key=location.hash.slice(1).toLowerCase();active=Object.hasOwn(views,key)?key:"overview";render();}
 window.addEventListener("hashchange",route);
 window.addEventListener("resize",()=>{if(active==="storage"&&historyData)drawChart(historyData);});

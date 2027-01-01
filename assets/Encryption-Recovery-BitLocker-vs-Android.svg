@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="884" viewBox="0 0 1360 884" role="img" aria-labelledby="title desc">
+<title id="title">BitLocker vs Android encrypted storage recovery</title>
+<desc id="desc">Both systems allow normal access using credentials and hardware. BitLocker can additionally unlock a disk on another computer using a saved 48-digit recovery password. Hardware-wrapped Android storage keys do not provide an equivalent independent recovery password. A raw image and PIN alone cannot decrypt files on another computer. Encryption recovery and filesystem repair are separate.</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L9,5 L0,10 Z" fill="#64748b"/></marker></defs>
+<rect x="0" y="0" width="1360" height="884" rx="0" fill="#f3f6fa"/>
+<text x="50" y="57" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="37" font-weight="700" text-anchor="start">Encrypted storage: access vs recovery</text>
+<text x="50" y="88" fill="#53657a" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="400" text-anchor="start">Why knowing your PIN is not always enough to recover your own data</text>
+<rect x="40" y="110" width="625" height="638" rx="16" fill="#ffffff" stroke="#d4dde6" stroke-width="1.5"/>
+<rect x="40" y="110" width="625" height="84" rx="16" fill="#205a88"/>
+<rect x="40" y="151" width="625" height="43" rx="0" fill="#205a88"/>
+<text x="65" y="145" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" text-anchor="start">Windows · BitLocker</text>
+<text x="65" y="173" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="start">Independent recovery password available</text>
+<text x="65" y="225" fill="#51667b" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="start">NORMAL ACCESS</text>
+<rect x="65" y="241" width="274" height="75" rx="12" fill="#f4f8fc" stroke="#c7d4e0" stroke-width="1.5"/>
+<text x="202.0" y="271.96" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle">Windows unlock / TPM</text>
+<text x="202.0" y="297.96" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">BitLocker unlocks volume</text>
+<path d="M347,279 L373,279" stroke="#64748b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="382" y="241" width="258" height="75" rx="12" fill="#eef8f0" stroke="#b2d8c0" stroke-width="1.5"/>
+<text x="511.0" y="272.3" fill="#24623c" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="middle">Readable files</text>
+<text x="511.0" y="298.3" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">On the original device</text>
+<path d="M65,340 H640" stroke="#dce4ec" stroke-width="1.5"/>
+<text x="65" y="372" fill="#51667b" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="start">IF THE DEVICE / STORAGE FAILS</text>
+<rect x="65" y="390" width="274" height="82" rx="12" fill="#f4f8fc" stroke="#c7d4e0" stroke-width="1.5"/>
+<text x="202.0" y="424.46" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle">Encrypted drive or image</text>
+<text x="202.0" y="450.46" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Storage contents</text>
+<rect x="366" y="390" width="274" height="82" rx="12" fill="#eaf2fb" stroke="#a5c3e1" stroke-width="1.5"/>
+<text x="503.0" y="424.12" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="middle">48-digit recovery password</text>
+<text x="503.0" y="450.12" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Saved independently</text>
+<path d="M202,472 V488 H352.5 M503,472 V488 H352.5" stroke="#64748b" stroke-width="2.5" fill="none"/>
+<path d="M352.5,488 L352.5,505" stroke="#64748b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="125" y="514" width="455" height="67" rx="12" fill="#eaf2fb" stroke="#a5c3e1" stroke-width="1.5"/>
+<text x="352.5" y="541.64" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" text-anchor="middle">Unlock on another computer</text>
+<text x="352.5" y="567.64" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Using the matching saved recovery password</text>
+<path d="M352.5,581 L352.5,604" stroke="#64748b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="90" y="612" width="525" height="110" rx="12" fill="#eaf7ee" stroke="#a7cfb4" stroke-width="1.5"/>
+<text x="352.5" y="648.82" fill="#22663b" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" text-anchor="middle">Independent recovery possible</text>
+<text x="352.5" y="674.82" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">Decrypt surviving data, then repair filesystem</text>
+<text x="352.5" y="700.82" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">if required.</text>
+<rect x="695" y="110" width="625" height="638" rx="16" fill="#ffffff" stroke="#d4dde6" stroke-width="1.5"/>
+<rect x="695" y="110" width="625" height="84" rx="16" fill="#285f57"/>
+<rect x="695" y="151" width="625" height="43" rx="0" fill="#285f57"/>
+<text x="720" y="145" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" text-anchor="start">Android · Pixel 6a</text>
+<text x="720" y="173" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="start">Hardware-bound encryption keys</text>
+<text x="720" y="225" fill="#51667b" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="start">NORMAL ACCESS</text>
+<rect x="720" y="241" width="274" height="75" rx="12" fill="#f4f8fc" stroke="#c7d4e0" stroke-width="1.5"/>
+<text x="857.0" y="271.96" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle">Phone PIN / screen unlock</text>
+<text x="857.0" y="297.96" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Android unlocks file keys</text>
+<path d="M1002,279 L1028,279" stroke="#64748b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="1037" y="241" width="258" height="75" rx="12" fill="#eef8f0" stroke="#b2d8c0" stroke-width="1.5"/>
+<text x="1166.0" y="272.3" fill="#24623c" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="middle">Readable files</text>
+<text x="1166.0" y="298.3" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">On the original device</text>
+<path d="M720,340 H1295" stroke="#dce4ec" stroke-width="1.5"/>
+<text x="720" y="372" fill="#51667b" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="start">IF THE DEVICE / STORAGE FAILS</text>
+<rect x="720" y="390" width="274" height="82" rx="12" fill="#f4f8fc" stroke="#c7d4e0" stroke-width="1.5"/>
+<text x="857.0" y="424.46" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle">Encrypted drive or image</text>
+<text x="857.0" y="450.46" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Storage contents</text>
+<rect x="1021" y="390" width="274" height="82" rx="12" fill="#fff6e9" stroke="#e7c78d" stroke-width="1.5"/>
+<text x="1158.0" y="424.46" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle">Known phone PIN</text>
+<text x="1158.0" y="450.46" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Not a portable recovery key</text>
+<path d="M857,472 V488 H1007.5 M1158,472 V488 H1007.5" stroke="#64748b" stroke-width="2.5" fill="none"/>
+<path d="M1007.5,488 L1007.5,505" stroke="#64748b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="780" y="514" width="455" height="67" rx="12" fill="#fff6e9" stroke="#e7c78d" stroke-width="1.5"/>
+<text x="1007.5" y="541.64" fill="#14283c" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" text-anchor="middle">No equivalent offline unlock</text>
+<text x="1007.5" y="567.64" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" text-anchor="middle">PIN alone cannot unwrap the device-bound keys</text>
+<path d="M1007.5,581 L1007.5,604" stroke="#64748b" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="745" y="612" width="525" height="110" rx="12" fill="#fff0ee" stroke="#e7b4ad" stroke-width="1.5"/>
+<text x="1007.5" y="648.82" fill="#a23c2c" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" text-anchor="middle">Original hardware still needed</text>
+<text x="1007.5" y="674.82" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">Recover accessible files on the phone, or</text>
+<text x="1007.5" y="700.82" fill="#3e5266" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">repair the filesystem while preserving keys.</text>
+<rect x="40" y="771" width="1280" height="83" rx="12" fill="#e3edf6" stroke="#c3d5e6" stroke-width="1.5"/>
+<text x="65" y="802" fill="#205a88" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="start">Key lesson for BlandingsNetwork</text>
+<text x="65" y="832" fill="#24445e" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="400" text-anchor="start">Keep independent file-level backups and recovery credentials. An encrypted disk image alone is not a complete recovery plan.</text>
+</svg>
